@@ -1141,6 +1141,29 @@ entries:
     version: 0.1.1
   llmscaleoperator:
   - apiVersion: v2
+    appVersion: 0.5.1
+    created: "2026-11-30T03:34:45.671005022Z"
+    description: 'Kubernetes operator that autoscales LLM inference workloads on LLM-specific
+      signals -- KV-cache utilization, queue depth, TPM/capacity load -- rather than
+      CPU and memory. An HPA specialized for token serving.  Ships the LLMScaler CRD
+      (autoscaling.modelsphere.dev/v1alpha1), the LLMService CRD (serving.modelsphere.dev/v1alpha1)
+      and the controller that reconciles them. The SLO storage side lives in the llm-slo-decision-gen
+      chart; the two are independent, and this one is what you need for autoscaling
+      alone.  Generated from the llm-operator repo (dist/chart, kubebuilder helm plugin)
+      and maintained here, because this is where charts are published from. '
+    digest: c30b0154a02ca1bd27abae4711352ac3a5265599abf51301f84b9833035c2e9b
+    keywords:
+    - llm
+    - autoscaling
+    - operator
+    - vllm
+    - sglang
+    name: llmscaleoperator
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/llmscaleoperator-0.5.1/llmscaleoperator-0.5.1.tgz
+    version: 0.5.1
+  - apiVersion: v2
     appVersion: 0.5.0
     created: "2026-10-22T06:11:44.279786183Z"
     description: 'Kubernetes operator that autoscales LLM inference workloads on LLM-specific
@@ -2717,6 +2740,19 @@ entries:
     version: 0.7.0
   swiss:
   - apiVersion: v2
+    appVersion: 0.7.4
+    created: "2026-11-30T03:34:45.810272778Z"
+    description: 'swissd -- the Swiss deploy control plane for the sglang and vllm
+      charts. One instance per cluster, running inside the cluster it manages: it
+      reads the model catalog over HTTP, reads this cluster''s releases and nodes
+      through its own ServiceAccount, and serves the web UI embedded in its binary.'
+    digest: af5c445e5215a438092af6a974f2c87f1e496539f3cc663fca11b63ce4cc4078
+    name: swiss
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/swiss-0.7.4/swiss-0.7.4.tgz
+    version: 0.7.4
+  - apiVersion: v2
     appVersion: 0.7.2
     created: "2026-10-28T08:18:54.276799261Z"
     description: 'swissd -- the Swiss deploy control plane for the sglang and vllm
@@ -3811,4 +3847,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-11-27T17:27:54.021372059Z"
+generated: "2026-11-30T03:34:45.810604337Z"
