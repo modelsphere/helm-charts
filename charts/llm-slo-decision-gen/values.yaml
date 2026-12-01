@@ -67,8 +67,8 @@ decisionGen:
   #   apply    Server-Side Apply ModelFleet.spec.trafficPolicy (field manager
   #            "decision-gen") on fleets that opt in.
   # Any other value fails the render (the binary would refuse it at startup).
-  # The ClusterRole grants get/list/watch/patch on modelfleets whatever the
-  # mode; without the ModelFleet CRD those rules grant nothing and are
+  # The ClusterRole grants get/list/watch on modelfleets, plus patch only
+  # with apply; without the ModelFleet CRD those rules grant nothing and are
   # harmless. Images before the release that reads this variable ignore it.
   trafficPolicyMode: dry-run
   # Env is verbatim. No secrets required. Do not set TRAFFIC_POLICY_MODE here

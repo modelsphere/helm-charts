@@ -45,10 +45,11 @@ kubectl apply --server-side -f charts/llm-slo-decision-gen/crds/
 
 decision-gen's RBAC is read-only with one exception: it Server-Side Applies
 `ModelFleet.spec.trafficPolicy` (field manager `decision-gen`). The
-ClusterRole grants `get`, `list`, `watch` and `patch` on
-`modelfleets.routing.modelsphere.dev` and nothing else in that group (no
-`update`, no `modelfleets/status`, no ModelRoutes). Without the ModelFleet
-CRD those rules grant nothing.
+ClusterRole grants `get`, `list` and `watch` on
+`modelfleets.routing.modelsphere.dev`, plus `patch` when
+`trafficPolicyMode=apply`, and nothing else in that group (no `update`, no
+`modelfleets/status`, no ModelRoutes). Without the ModelFleet CRD those
+rules grant nothing.
 
 `decisionGen.trafficPolicyMode` is rendered as `TRAFFIC_POLICY_MODE`:
 

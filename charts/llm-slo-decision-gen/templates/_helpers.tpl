@@ -31,6 +31,9 @@ whether or not decisionGen.enabled is set.
 {{- fail "decisionGen.unstable was removed in chart 0.4.0: a second decision-gen would apply ModelFleet trafficPolicy under the same field manager and overwrite the first. Drop decisionGen.unstable from your values; for debug logs add {name: LOG_LEVEL, value: DEBUG} to decisionGen.env." -}}
 {{- end -}}
 {{- $modes := list "off" "dry-run" "apply" -}}
+{{- if kindIs "bool" $dg.trafficPolicyMode -}}
+{{- fail (printf "decisionGen.trafficPolicyMode is the boolean %v: an unquoted off/no/false in YAML parses as a boolean. Quote it: trafficPolicyMode: \"off\"" $dg.trafficPolicyMode) -}}
+{{- end -}}
 {{- if not (has $dg.trafficPolicyMode $modes) -}}
 {{- fail (printf "decisionGen.trafficPolicyMode must be one of off, dry-run, apply (got %v)" $dg.trafficPolicyMode) -}}
 {{- end -}}

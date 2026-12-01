@@ -40,7 +40,8 @@ External dependency NOT managed by this chart:
 Upgrade notes (from chart <0.4.0):
   - decisionGen.unstable (the DEBUG twin Deployment/Service) is removed; a values
     file that still sets it fails to render. Use decisionGen.env LOG_LEVEL=DEBUG.
-  - The ClusterRole gains get/list/watch/patch on modelfleets.routing.modelsphere.dev.
+  - The ClusterRole gains get/list/watch on modelfleets.routing.modelsphere.dev,
+    plus patch when decisionGen.trafficPolicyMode=apply.
 
 Upgrade notes (from chart <0.3.0):
   - ClusterRole/Binding names are now release-scoped
