@@ -1459,6 +1459,31 @@ entries:
   sglang:
   - apiVersion: v2
     appVersion: 1.0.0
+    created: "2026-12-01T05:32:41.034414143Z"
+    dependencies:
+    - condition: cart.enabled
+      name: cart
+      repository: file://../cart
+      version: 0.2.4
+    - alias: continuationGateway
+      condition: continuationGateway.enabled
+      name: continuation-gateway
+      repository: file://../continuation-gateway
+      version: 0.1.4
+    description: SGLang inference deployment -- single-node, multi-node (LeaderWorkerSet)
+      or prefill/decode-disaggregated (DisaggregatedSet or merged colocate pod), with
+      optional cache-aware routing, autoscaling and hang detection
+    digest: 8327b61cf3d5059625b1304b64391d236339d16f5fc242eacfd7ecefae3f1597
+    home: https://github.com/modelsphere/helm-charts
+    name: sglang
+    sources:
+    - https://github.com/modelsphere/helm-charts
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/sglang-0.9.41/sglang-0.9.41.tgz
+    version: 0.9.41
+  - apiVersion: v2
+    appVersion: 1.0.0
     created: "2026-11-26T09:09:51.151667313Z"
     dependencies:
     - condition: cart.enabled
@@ -2807,6 +2832,30 @@ entries:
   vllm:
   - apiVersion: v2
     appVersion: 1.0.0
+    created: "2026-12-01T05:32:41.226002693Z"
+    dependencies:
+    - condition: cart.enabled
+      name: cart
+      repository: file://../cart
+      version: 0.2.4
+    - alias: continuationGateway
+      condition: continuationGateway.enabled
+      name: continuation-gateway
+      repository: file://../continuation-gateway
+      version: 0.1.4
+    description: vLLM inference deployment -- single-node or multi-node (LeaderWorkerSet),
+      with optional cache-aware routing, autoscaling and hang detection
+    digest: 1c9555054fa2a40a3868bd9a771d1d03ce9fd4230a46ac93eb2b37336feb6e53
+    home: https://github.com/modelsphere/helm-charts
+    name: vllm
+    sources:
+    - https://github.com/modelsphere/helm-charts
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.9.12/vllm-0.9.12.tgz
+    version: 0.9.12
+  - apiVersion: v2
+    appVersion: 1.0.0
     created: "2026-11-26T09:09:51.333611144Z"
     dependencies:
     - condition: cart.enabled
@@ -3847,4 +3896,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-11-30T03:34:45.810604337Z"
+generated: "2026-12-01T05:32:41.226512361Z"
