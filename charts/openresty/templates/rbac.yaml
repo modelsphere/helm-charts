@@ -28,3 +28,30 @@ roleRef:
   kind: Role
   name: {{ include "openresty.fullname" . }}-ha
 {{- end }}
+{{- if and .Values.reload.enabled .Values.reload.k8sWatch.enabled }}
+# The reload sidecar in k8s-watch mode reads the routes ConfigMap straight from
+# the API server. Read-only and namespaced: get/list/watch on configmaps, and
+# nothing else -- the sidecar never writes to the cluster.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "openresty.fullname" . }}-config-watch
+  labels: {{- include "openresty.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "openresty.fullname" . }}-config-watch
+  labels: {{- include "openresty.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "openresty.fullname" . }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "openresty.fullname" . }}-config-watch
+{{- end }}

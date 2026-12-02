@@ -5,6 +5,11 @@
        reload sidecar and the volumes list, and a variable defined inside one of
        those blocks would not be visible in the others. */}}
 {{- $sec := .Values.existingSecret | default (ternary (include "openresty.fullname" .) "" .Values.secret.create) }}
+{{- if and .Values.reload.k8sWatch.enabled $sec }}
+{{- /* The k8s-watch mode watches ConfigMaps only; the API-key Secret needs the
+       fsnotify mode's second --watch path to keep rotating without a restart. */}}
+{{- fail "reload.k8sWatch.enabled cannot be combined with existingSecret/secret.create: API-key rotation needs the fsnotify watch mode (leave reload.k8sWatch.enabled false)" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -39,11 +44,33 @@ spec:
       # stops accepting and lets in-flight streams finish until this expires.
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
       {{- end }}
-      {{- if .Values.ha.enabled }}
-      serviceAccountName: {{ include "openresty.fullname" . }}   # ha-gate uses it to hold the Lease
+      {{- if or .Values.ha.enabled (and .Values.reload.enabled .Values.reload.k8sWatch.enabled) }}
+      serviceAccountName: {{ include "openresty.fullname" . }}   # ha-gate holds the Lease; the reload sidecar reads the routes ConfigMap in k8s-watch mode
       {{- end }}
       {{- if .Values.reload.enabled }}
       shareProcessNamespace: true   # lets the reload sidecar send SIGHUP to the nginx master
+      {{- end }}
+      {{- if .Values.reload.k8sWatch.enabled }}
+      initContainers:
+        # Pre-populates the shared emptyDir from the routes ConfigMap before
+        # nginx starts: with no routes file the dispatcher has nothing to
+        # forward to, and the resident sidecar's first sync may land after the
+        # main container does. Same image as the sidecar; --seed-once writes
+        # every key once (idempotent) and exits.
+        - name: seed-config
+          image: {{ .Values.reload.image }}
+          env:
+            - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          # No --k8s-namespace flag on purpose: Kubernetes does not interpolate
+          # env vars in args, so "$(POD_NAMESPACE)" would reach the binary
+          # literally. The binary defaults the flag from the POD_NAMESPACE env.
+          args:
+            - "--seed-once"
+            - "--k8s-configmap"
+            - {{ printf "%s=/watch" .Values.configMapName | quote }}
+          volumeMounts:
+            - name: routes
+              mountPath: /watch
       {{- end }}
       containers:
         - name: openresty
@@ -107,6 +134,23 @@ spec:
         {{- if .Values.reload.enabled }}
         - name: reload
           image: {{ .Values.reload.image }}
+          {{- if .Values.reload.k8sWatch.enabled }}
+          # Direct cluster-watch: reads the routes ConfigMap from the API server
+          # (seconds, vs the kubelet's up-to-90s projection lag) and writes the
+          # keys into the shared emptyDir before sending SIGHUP. --sock-dir still
+          # applies: orphaned <name>.sock files are pruned before each reload.
+          env:
+            - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          # No --k8s-namespace flag: same env-interpolation rule as seed-config
+          # above; the binary defaults it from POD_NAMESPACE.
+          args:
+            - "--k8s-configmap"
+            - {{ printf "%s=/watch" .Values.configMapName | quote }}
+            - "--process"
+            - {{ .Values.reload.process | quote }}
+            - "--sock-dir"
+            - "/usr/local/openresty/nginx/sock"
+          {{- else }}
           # --sock-dir lets it clear orphaned <name>.sock files left behind when a
           # route is removed, before reloading.
           # The route-conf mount MUST stay the first --watch: the sidecar scopes its
@@ -122,12 +166,13 @@ spec:
             - {{ .Values.reload.process | quote }}
             - "--sock-dir"
             - "/usr/local/openresty/nginx/sock"
+          {{- end }}
           volumeMounts:
             - name: routes
               mountPath: /watch
             - name: route-sock                                                # same socket directory as the router
               mountPath: /usr/local/openresty/nginx/sock
-            {{- if $sec }}
+            {{- if and $sec (not .Values.reload.k8sWatch.enabled) }}
             - name: api-keys                                                  # watched for changes only; contents are never read here
               mountPath: /keys
               readOnly: true
@@ -146,8 +191,16 @@ spec:
         {{- end }}
       volumes:
         - name: routes
+          {{- if .Values.reload.k8sWatch.enabled }}
+          # Shared scratch volume: the seed initContainer and the reload sidecar
+          # write the routes ConfigMap keys here, nginx reads them as before.
+          # Swapped in for the configMap projection so the sidecar no longer
+          # waits on the kubelet's sync period.
+          emptyDir: {}
+          {{- else }}
           configMap:
             name: {{ .Values.configMapName }}
+          {{- end }}
         - name: route-sock                     # dispatcher sockets: per-pod, created by the router and pruned by reload
           emptyDir: {}
         {{- if $sec }}
