@@ -97,6 +97,18 @@ reload:
   # mounted ConfigMap and sends SIGHUP to CART when it changes.
   image: 4pdosc/autoconfig-reload:0.3.31
   process: "cache-aware-router"
+  # Direct cluster-watch mode (autoconfig-reload with k8s-watch support, PR
+  # modelsphere/autoconfig#26): the sidecar watches this chart's config
+  # ConfigMap through the API server instead of the kubelet-projected volume,
+  # so a controller's write reaches it in seconds instead of up to ~90s (the
+  # kubelet sync period) -- the gap behind rolling updates that shows up as
+  # stale routing. Off by default: the fsnotify mode needs no RBAC and works
+  # on any cluster. Turning this on adds a read-only Role (see rbac.yaml) and
+  # swaps the config volume for a shared emptyDir that a seed initContainer
+  # populates before CART starts (CART exits at boot when its config file is
+  # missing). Requires reload.image to be a build with k8s-watch support.
+  k8sWatch:
+    enabled: false
 
 service:
   type: ClusterIP

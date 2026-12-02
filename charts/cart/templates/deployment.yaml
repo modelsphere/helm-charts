@@ -19,14 +19,35 @@ spec:
       {{- if .Values.terminationGracePeriodSeconds }}
       terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}   # The hard cutoff -- SIGKILL at this point. CART forwards long SSE streams, so set it to the longest response you expect; the k8s default of 30s will cut them.
       {{- end }}
-      {{- if .Values.ha.enabled }}
-      serviceAccountName: {{ include "cart.fullname" . }}   # used by ha-gate to manage its Lease
+      {{- if or .Values.ha.enabled (and .Values.reload.enabled .Values.reload.k8sWatch.enabled) }}
+      serviceAccountName: {{ include "cart.fullname" . }}   # ha-gate manages its Lease; the reload sidecar reads the config ConfigMap in k8s-watch mode
       {{- end }}
       {{- if .Values.reload.enabled }}
       shareProcessNamespace: true
       {{- end }}
-      {{- if .Values.waitForWorkers }}
+      {{- if or .Values.waitForWorkers .Values.reload.k8sWatch.enabled }}
       initContainers:
+        {{- if .Values.reload.k8sWatch.enabled }}
+        # Pre-populates the shared emptyDir from the watched ConfigMap before
+        # CART starts: CART exits at boot when its config file is missing, and
+        # the resident sidecar's first sync may land after the main container
+        # does. Same image as the sidecar; --seed-once writes every key once
+        # (idempotent) and exits.
+        - name: seed-config
+          image: {{ .Values.reload.image }}
+          env:
+            - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          args:
+            - "--seed-once"
+            - "--k8s-namespace"
+            - "$(POD_NAMESPACE)"
+            - "--k8s-configmap"
+            - {{ include "cart.k8sWatchArgs" . }}
+          volumeMounts:
+            - name: cfg
+              mountPath: /workspace/configs
+        {{- end }}
+        {{- if .Values.waitForWorkers }}
         # Wait for a real worker list (url: http://...) to appear before starting
         # CART, which refuses to start with an empty one and would crash-loop.
         # The pod sits in Init instead, and is released once the workers land or
@@ -40,6 +61,7 @@ spec:
           volumeMounts:
             - name: cfg
               mountPath: /workspace/configs
+        {{- end }}
       {{- end }}
       containers:
         - name: cart
@@ -76,7 +98,22 @@ spec:
         {{- if .Values.reload.enabled }}
         - name: reload
           image: {{ .Values.reload.image }}
+          {{- if .Values.reload.k8sWatch.enabled }}
+          # Direct cluster-watch: reads the config ConfigMap from the API server
+          # (seconds, vs the kubelet's up-to-90s projection lag) and writes the
+          # keys into the shared emptyDir before sending SIGHUP.
+          env:
+            - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          args:
+            - "--k8s-namespace"
+            - "$(POD_NAMESPACE)"
+            - "--k8s-configmap"
+            - {{ include "cart.k8sWatchArgs" . }}
+            - "--process"
+            - {{ .Values.reload.process | quote }}
+          {{- else }}
           args: ["--watch", "/workspace/configs", "--process", {{ .Values.reload.process | quote }}]
+          {{- end }}
           volumeMounts:
             - name: cfg
               mountPath: /workspace/configs
@@ -94,8 +131,16 @@ spec:
         {{- end }}
       volumes:
         - name: cfg
+          {{- if .Values.reload.k8sWatch.enabled }}
+          # Shared scratch volume: the seed initContainer and the reload sidecar
+          # write the ConfigMap keys here, CART reads them as before. Swapped in
+          # for the configMap projection so the sidecar no longer waits on the
+          # kubelet's sync period.
+          emptyDir: {}
+          {{- else }}
           configMap:
             name: {{ include "cart.configMapName" . }}   # the chart renders the base and the overlays; the controller fills in its own key
+          {{- end }}
       {{- /* A custom affinity ADDS to the spread below rather than replacing it:
              setting only nodeAffinity (to pin CART to a class of node) keeps the
              podAntiAffinity, without which both replicas could land on one node
