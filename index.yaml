@@ -2,6 +2,26 @@ apiVersion: v1
 entries:
   autoconfig:
   - apiVersion: v2
+    appVersion: 0.5.1
+    created: "2026-12-02T05:08:50.584155715Z"
+    description: k8s 后端发现 → 自动同步 openresty peers / cache-aware-router workers(ModelRoute
+      controller)
+    digest: ae403ac9760e290887ff2a0fb969799b4a36a0e5f0f630eaf7f0fe7548b29b27
+    home: https://github.com/modelsphere/autoconfig
+    keywords:
+    - routing
+    - openresty
+    - cache-aware-router
+    - service-discovery
+    - operator
+    name: autoconfig
+    sources:
+    - https://github.com/modelsphere/autoconfig
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/autoconfig-0.5.1/autoconfig-0.5.1.tgz
+    version: 0.5.1
+  - apiVersion: v2
     appVersion: 0.5.0
     created: "2026-11-27T03:24:19.039985045Z"
     description: k8s 后端发现 → 自动同步 openresty peers / cache-aware-router workers(ModelRoute
@@ -3915,4 +3935,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-12-02T02:58:57.725644919Z"
+generated: "2026-12-02T05:08:50.584345946Z"
