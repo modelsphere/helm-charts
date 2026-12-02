@@ -67,6 +67,8 @@ def render_prestop(chart_path: str, engine_port: int, router_port: int) -> str:
         "--set",
         "lifecycle.preStop.endpointSyncSeconds=0",
         "--set",
+        "lifecycle.preStop.pdDsEndpointSyncSeconds=0",
+        "--set",
         "lifecycle.preStop.pollIntervalSeconds=1",
         "--set",
         "lifecycle.preStop.drainSeconds=20",
