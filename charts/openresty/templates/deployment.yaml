@@ -61,10 +61,11 @@ spec:
           image: {{ .Values.reload.image }}
           env:
             - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          # No --k8s-namespace flag on purpose: Kubernetes does not interpolate
+          # env vars in args, so "$(POD_NAMESPACE)" would reach the binary
+          # literally. The binary defaults the flag from the POD_NAMESPACE env.
           args:
             - "--seed-once"
-            - "--k8s-namespace"
-            - "$(POD_NAMESPACE)"
             - "--k8s-configmap"
             - {{ printf "%s=/watch" .Values.configMapName | quote }}
           volumeMounts:
@@ -140,9 +141,9 @@ spec:
           # applies: orphaned <name>.sock files are pruned before each reload.
           env:
             - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          # No --k8s-namespace flag: same env-interpolation rule as seed-config
+          # above; the binary defaults it from POD_NAMESPACE.
           args:
-            - "--k8s-namespace"
-            - "$(POD_NAMESPACE)"
             - "--k8s-configmap"
             - {{ printf "%s=/watch" .Values.configMapName | quote }}
             - "--process"

@@ -37,10 +37,11 @@ spec:
           image: {{ .Values.reload.image }}
           env:
             - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          # No --k8s-namespace flag on purpose: Kubernetes does not interpolate
+          # env vars in args, so "$(POD_NAMESPACE)" would reach the binary
+          # literally. The binary defaults the flag from the POD_NAMESPACE env.
           args:
             - "--seed-once"
-            - "--k8s-namespace"
-            - "$(POD_NAMESPACE)"
             - "--k8s-configmap"
             - {{ include "cart.k8sWatchArgs" . }}
           volumeMounts:
@@ -54,6 +55,22 @@ spec:
         # after ~10 minutes. Reuses the CART image, so there is nothing extra to pull.
         - name: wait-workers
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          {{- if .Values.reload.k8sWatch.enabled }}
+          {{- /* k8s-watch swaps the cfg volume for an emptyDir seeded once at pod
+                 start, so grepping it would poll a frozen snapshot: a controller
+                 write landing during Init stays invisible until the sidecar starts
+                 after Init, and the wait burns its full 10-minute budget. Mount the
+                 ConfigMap itself instead -- the kubelet refreshes this projection,
+                 so the loop keeps re-reading live data until workers appear. */}}
+          # Scans the base and every overlay, since the controller may write into
+          # any of them. Do not tighten the pattern to [[:space:]]*http: -- that
+          # misses quoted URLs.
+          command: ["sh", "-c", "for i in $(seq 1 300); do grep -qE 'url:.*http' {{ include "cart.configFilesLive" . }} 2>/dev/null && { echo 'workers ready'; exit 0; }; echo \"[$i] waiting for workers...\"; sleep 2; done; echo 'timed out, starting anyway'; exit 0"]
+          volumeMounts:
+            - name: cfg-live
+              mountPath: /workspace/config-live
+              readOnly: true
+          {{- else }}
           # Scans the base and every overlay, since the controller may write into
           # any of them. Do not tighten the pattern to [[:space:]]*http: -- that
           # misses quoted URLs.
@@ -61,6 +78,7 @@ spec:
           volumeMounts:
             - name: cfg
               mountPath: /workspace/configs
+          {{- end }}
         {{- end }}
       {{- end }}
       containers:
@@ -104,9 +122,9 @@ spec:
           # keys into the shared emptyDir before sending SIGHUP.
           env:
             - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          # No --k8s-namespace flag: same env-interpolation rule as seed-config
+          # above; the binary defaults it from POD_NAMESPACE.
           args:
-            - "--k8s-namespace"
-            - "$(POD_NAMESPACE)"
             - "--k8s-configmap"
             - {{ include "cart.k8sWatchArgs" . }}
             - "--process"
@@ -141,6 +159,14 @@ spec:
           configMap:
             name: {{ include "cart.configMapName" . }}   # the chart renders the base and the overlays; the controller fills in its own key
           {{- end }}
+        {{- if .Values.reload.k8sWatch.enabled }}
+        - name: cfg-live
+          # Live ConfigMap projection for the wait-workers init: unlike the seeded
+          # emptyDir above, the kubelet refreshes this volume, so config writes
+          # made while the pod sits in Init become visible to the wait loop.
+          configMap:
+            name: {{ include "cart.configMapName" . }}
+        {{- end }}
       {{- /* A custom affinity ADDS to the spread below rather than replacing it:
              setting only nodeAffinity (to pin CART to a class of node) keeps the
              podAntiAffinity, without which both replicas could land on one node
