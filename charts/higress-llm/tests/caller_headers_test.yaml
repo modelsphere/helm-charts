@@ -1,0 +1,55 @@
+# The consumer name bills and routes: no client may choose it, nor the fleet a
+# binding resolved. Fails if the strip is removed, gated, moved behind another
+# filter, or stops removing one of the headers.
+suite: caller headers
+release:
+  name: higress-llm
+  namespace: higress-system
+tests:
+  - it: strips the gateway-only headers first in every gateway HTTP filter chain
+    templates: [templates/caller-headers.yaml]
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: EnvoyFilter
+      - equal:
+          path: metadata.name
+          value: strip-caller-headers
+      - equal:
+          path: metadata.namespace
+          value: higress-system
+      - equal:
+          path: spec.configPatches[0].applyTo
+          value: HTTP_FILTER
+      - equal:
+          path: spec.configPatches[0].match.context
+          value: GATEWAY
+      - equal:
+          path: spec.configPatches[0].match.listener.filterChain.filter.name
+          value: envoy.filters.network.http_connection_manager
+      - notExists:
+          path: spec.configPatches[0].match.listener.filterChain.filter.subFilter
+      - equal:
+          path: spec.configPatches[0].patch.operation
+          value: INSERT_FIRST
+      - equal:
+          path: spec.configPatches[0].patch.value.typed_config["@type"]
+          value: type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+      - equal:
+          path: spec.configPatches[0].patch.value.typed_config.mutations.request_mutations
+          value:
+            - remove: x-mse-consumer
+            - remove: x-higress-llm-fleet
+            - remove: x-higress-requested-model
+
+  - it: keeps the strip with spill off
+    templates: [templates/caller-headers.yaml]
+    set:
+      backendRouter.spill: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.configPatches[0].patch.operation
+          value: INSERT_FIRST

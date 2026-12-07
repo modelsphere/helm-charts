@@ -1,0 +1,43 @@
+---
+# Headers only the gateway may set. Removed from every request, first in the
+# HTTP filter chain, before any wasm plugin:
+#
+# - x-mse-consumer: the authenticated caller. key-auth writes it after a
+#   successful check, but removes a client copy only where a key-auth rule
+#   applies: on a public fleet (authConsumers ["*"], no rule) or any other
+#   route without a rule, a forged value would reach ai-statistics, the access
+#   log (so billing), OpenResty and model-binding.
+# - x-higress-llm-fleet: the fleet a model-binding rule resolved. Fleets'
+#   bound routes match on it, so a client copy would pick a route directly.
+# - x-higress-requested-model: the model name the caller sent, as
+#   model-binding records it for logs and the upstream.
+#
+# Not a route-level header removal or a Higress header-control annotation:
+# those run at the router, after key-auth, and would delete the values the
+# gateway set. A spilled pass (custom_response internal redirect) runs the
+# whole chain again, so the strip and the re-set repeat on every pass.
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: strip-caller-headers
+  namespace: {{ .Release.Namespace }}
+spec:
+  configPatches:
+  - applyTo: HTTP_FILTER
+    match:
+      context: GATEWAY
+      listener:
+        filterChain:
+          filter:
+            name: envoy.filters.network.http_connection_manager
+    patch:
+      operation: INSERT_FIRST
+      value:
+        name: modelsphere.strip-caller-headers
+        typed_config:
+          "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+          mutations:
+            request_mutations:
+            - remove: x-mse-consumer
+            - remove: x-higress-llm-fleet
+            - remove: x-higress-requested-model

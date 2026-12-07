@@ -2,7 +2,7 @@
 
 The gateway-wide plugin config that makes a [Higress](https://higress.io) gateway an
 OpenAI-compatible entry in front of OpenResty. It renders no workload: six
-`WasmPlugin` objects and one `EnvoyFilter` for a gateway installed by the upstream
+`WasmPlugin` objects and two `EnvoyFilter`s for a gateway installed by the upstream
 `higress-core` chart (`https://higress.io/helm-charts`), in the same namespace.
 
 | Plugin | Does |
@@ -19,6 +19,21 @@ objects and callers from `APIConsumer` objects (`routing.modelsphere.dev/v1alpha
 which [autoconfig](../autoconfig) writes into the Ingresses and the plugins'
 `matchRules` and into key-auth's `defaultConfig.consumers`. It needs autoconfig 0.5.0
 or later (the ModelFleet and APIConsumer controllers).
+
+## Headers only the gateway may set
+
+The `strip-caller-headers` `EnvoyFilter` removes three headers from every request,
+first in the HTTP filter chain, before any plugin runs:
+
+| Header | Set by | Why a client copy must go |
+|---|---|---|
+| `x-mse-consumer` | key-auth, after a successful check | key-auth only removes a client copy where one of its rules applies. On a public fleet, or any route without a rule, a forged value would reach `ai-statistics`, the access log (so billing) and OpenResty |
+| `x-higress-llm-fleet` | `model-binding`, from a per-caller binding | fleets' bound routes match on it, so a client copy would choose the route |
+| `x-higress-requested-model` | `model-binding` | the name the caller sent, recorded for logs |
+
+It is not gated by any value. A route-level header removal would not do: it runs at
+the router, after the plugins, and would delete what the gateway set. A spilled pass
+runs the whole chain again, strip included.
 
 ## key-auth's consumer list belongs to autoconfig
 
