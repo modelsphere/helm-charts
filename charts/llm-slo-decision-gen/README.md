@@ -87,5 +87,5 @@ Upgrading from chart `<0.3.0` replaces the old bare `decision-gen` /
 
 | Component | Default image |
 |---|---|
-| decision-gen | `4pdosc/llm-scaler-decision-gen:0.8.1` (matches `appVersion`) |
+| decision-gen | `4pdosc/llm-scaler-decision-gen:0.9.0` (matches `appVersion`) |
 | slo-api | `4pdosc/llm-slo-api:0.3.0` |

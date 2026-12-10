@@ -37,6 +37,12 @@ External dependency NOT managed by this chart:
   If LLMScaler is missing, install llmscaleoperator before expecting it
   to reconcile.
 
+Upgrade notes (from chart <0.5.0):
+  - decision-gen 0.9.0 holds every LLM service while the request log is older
+    than LOG_STALE_S (90s) or Prometheus has no bodylog_exporter_last_ts_seconds.
+    Make sure Prometheus scrapes bodylog-exporter before upgrading.
+  - trafficPolicyMode now takes effect (dry-run by default: /fleets, no writes).
+
 Upgrade notes (from chart <0.4.0):
   - decisionGen.unstable (the DEBUG twin Deployment/Service) is removed; a values
     file that still sets it fails to render. Use decisionGen.env LOG_LEVEL=DEBUG.
