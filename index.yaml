@@ -873,6 +873,28 @@ entries:
   llm-autotune:
   - apiVersion: v2
     appVersion: 0.3.0
+    created: "2026-12-10T03:36:18.005718731Z"
+    description: Automated tuning of LLM inference deployments — campaigns, a launch
+      stack, and policy-as-code search
+    digest: e3f6a2c06bcc854e92a9f661600d1e425a72fe77be60d819c379ccd32250535d
+    home: https://github.com/modelsphere/llm-autotune
+    keywords:
+    - llm
+    - inference
+    - sglang
+    - vllm
+    - benchmarking
+    - autotuning
+    - kubernetes
+    name: llm-autotune
+    sources:
+    - https://github.com/modelsphere/llm-autotune
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/llm-autotune-0.4.0/llm-autotune-0.4.0.tgz
+    version: 0.4.0
+  - apiVersion: v2
+    appVersion: 0.3.0
     created: "2026-10-21T07:52:04.272717581Z"
     description: Automated tuning of LLM inference deployments — campaigns, a launch
       stack, and policy-as-code search
@@ -916,6 +938,26 @@ entries:
     - https://github.com/modelsphere/helm-charts/releases/download/llm-autotune-0.3.0/llm-autotune-0.3.0.tgz
     version: 0.3.0
   llm-bench:
+  - apiVersion: v2
+    appVersion: 0.3.0
+    created: "2026-12-10T03:36:18.237861049Z"
+    description: LLM Benchmark Platform - FastAPI backend, Vue frontend, Dramatiq
+      workers
+    digest: 04fd2638a16bc04c12a3a21e035dcccffc76ed3f0da24c146d87330eb579f6e6
+    home: https://github.com/modelsphere/llm-bench
+    keywords:
+    - llm
+    - inference
+    - benchmarking
+    - replay
+    - kubernetes
+    name: llm-bench
+    sources:
+    - https://github.com/modelsphere/llm-bench
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/llm-bench-0.4.0/llm-bench-0.4.0.tgz
+    version: 0.4.0
   - apiVersion: v2
     appVersion: 0.3.0
     created: "2026-10-15T08:33:40.872930626Z"
@@ -3935,4 +3977,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-12-02T05:08:50.584345946Z"
+generated: "2026-12-10T03:36:18.238165222Z"
