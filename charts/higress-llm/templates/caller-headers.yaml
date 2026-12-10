@@ -11,9 +11,17 @@
 #   bound routes match on it, so a client copy would pick a route directly.
 # - x-higress-requested-model: the model name the caller sent, as
 #   model-binding records it for logs and the upstream.
+# - x-higress-llm-model: the model routes match on. model-router overwrites
+#   it only on the POSTs it handles (/completions, /messages and similar), so
+#   on any other request a client copy would reach route matching.
+#
+# Not stripped: x-higress-fallback-from and X-HI-ORIGINAL-AUTH. The spill
+# redirect adds the first to the replayed pass, and the replay runs this
+# filter again, so removing it would drop the caller's saved key and fail
+# key-auth on every spilled request. See the README.
 #
 # Not a route-level header removal or a Higress header-control annotation:
-# those run at the router, after key-auth, and would delete the values the
+# those run at the router, after the plugins, and would delete the values the
 # gateway set. A spilled pass (custom_response internal redirect) runs the
 # whole chain again, so the strip and the re-set repeat on every pass.
 apiVersion: networking.istio.io/v1alpha3
@@ -41,3 +49,4 @@ spec:
             - remove: x-mse-consumer
             - remove: x-higress-llm-fleet
             - remove: x-higress-requested-model
+            - remove: x-higress-llm-model

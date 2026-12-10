@@ -22,7 +22,7 @@ or later (the ModelFleet and APIConsumer controllers).
 
 ## Headers only the gateway may set
 
-The `strip-caller-headers` `EnvoyFilter` removes three headers from every request,
+The `strip-caller-headers` `EnvoyFilter` removes four headers from every request,
 first in the HTTP filter chain, before any plugin runs:
 
 | Header | Set by | Why a client copy must go |
@@ -30,10 +30,30 @@ first in the HTTP filter chain, before any plugin runs:
 | `x-mse-consumer` | key-auth, after a successful check | key-auth only removes a client copy where one of its rules applies. On a public fleet, or any route without a rule, a forged value would reach `ai-statistics`, the access log (so billing) and OpenResty |
 | `x-higress-llm-fleet` | `model-binding`, from a per-caller binding | fleets' bound routes match on it, so a client copy would choose the route |
 | `x-higress-requested-model` | `model-binding` | the name the caller sent, recorded for logs |
+| `x-higress-llm-model` | `model-router`, from the body's `model` | the fleet Ingresses match on it, and `model-router` overwrites it only on the POSTs it handles (`/completions`, `/messages` and similar). On any other request a client copy would reach route matching |
 
 It is not gated by any value. A route-level header removal would not do: it runs at
 the router, after the plugins, and would delete what the gateway set. A spilled pass
 runs the whole chain again, strip included.
+
+Two gateway-set headers are **not** stripped, because the strip would break spill:
+
+- `x-higress-fallback-from`, which the spill redirect adds to the replayed pass
+  (`templates/envoyfilter.yaml`). `ai-proxy` reads it as "this pass is a replay" and
+  then keeps `X-HI-ORIGINAL-AUTH`;
+- `X-HI-ORIGINAL-AUTH`, the caller's key as `ai-proxy` saved it before swapping in
+  the upstream key. key-auth checks the caller again from it on the replay.
+
+The replay runs the whole chain, this filter included. A strip that removed them
+would remove the gateway's own copies, and every spilled request would fail key-auth.
+
+What a client gains by sending them is limited. key-auth accepts `X-HI-ORIGINAL-AUTH`
+as one more place to read a key on every pass, replay or not, so it still has to be
+a valid key. A forged `x-higress-fallback-from` only stops `ai-proxy` from dropping
+that header. A caller who holds two keys can choose which one is checked (and billed)
+by putting one in `Authorization` and the other in `X-HI-ORIGINAL-AUTH`. Nobody gets
+in without a key. Closing this needs a marker a client cannot forge, which the plugins
+do not have yet.
 
 ## key-auth's consumer list belongs to autoconfig
 

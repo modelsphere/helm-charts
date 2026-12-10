@@ -1,5 +1,5 @@
 # The consumer name bills and routes: no client may choose it, nor the fleet a
-# binding resolved. Fails if the strip is removed, gated, moved behind another
+# binding resolved, nor the model header the routes match on. Fails if the strip is removed, gated, moved behind another
 # filter, or stops removing one of the headers.
 suite: caller headers
 release:
@@ -42,6 +42,7 @@ tests:
             - remove: x-mse-consumer
             - remove: x-higress-llm-fleet
             - remove: x-higress-requested-model
+            - remove: x-higress-llm-model
 
   - it: keeps the strip with spill off
     templates: [templates/caller-headers.yaml]
