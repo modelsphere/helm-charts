@@ -31,7 +31,11 @@ decisionGen:
     ## the replica count older tags read for a PD release. It also books a
     ## workload with no GPU pin against the largest pool, not always H100; set
     ## DEFAULT_GPU_POOL in decisionGen.env to keep a fixed pool.
-    tag: "0.8.1"
+    ## 0.9.0 reads TRAFFIC_POLICY_MODE (trafficPolicyMode below) and serves
+    ## /fleets, adds the job surge step, and holds every LLM service while the
+    ## request log is older than LOG_STALE_S (90s) -- so Prometheus must scrape
+    ## bodylog-exporter, or nothing scales.
+    tag: "0.9.0"
     pullPolicy: IfNotPresent
   service:
     port: 80
@@ -69,7 +73,7 @@ decisionGen:
   # Any other value fails the render (the binary would refuse it at startup).
   # The ClusterRole grants get/list/watch on modelfleets, plus patch only
   # with apply; without the ModelFleet CRD those rules grant nothing and are
-  # harmless. Images before the release that reads this variable ignore it.
+  # harmless. Images before 0.9.0 ignore this variable.
   trafficPolicyMode: dry-run
   # Env is verbatim. No secrets required. Do not set TRAFFIC_POLICY_MODE here
   # (use trafficPolicyMode above; the render fails on the duplicate).
