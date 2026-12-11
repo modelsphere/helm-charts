@@ -465,15 +465,20 @@
         (dict "name" "SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION" "value" (printf "%v" $root.Values.healthEndpointGeneration)) }}
   {{- /* Makes SGLang skip its drain and exit as soon as SIGTERM arrives.
 
-       Both spellings, because upstream renamed it and the two live side by side
-       across the images in use: 0.5.10 still reads SGL_FORCE_SHUTDOWN but warns
-       ("deprecated, please use SGLANG_FORCE_SHUTDOWN"), and 0.5.15 has dropped it
-       entirely -- grep the package and the string is not there, so on 0.5.15 the
-       old name alone is a no-op and this whole switch does nothing. */}}
+       The SGLANG_ spelling only. The legacy SGL_FORCE_SHUTDOWN is not merely
+       ignored on 1.0 -- startup REFUSES it. validate_removed_options() raises on
+       any SGL_<X> whose SGLANG_<X> is a registered setting, during argument
+       validation and before the model is touched, so a pod that carries both
+       names never starts: "Environment variable SGL_FORCE_SHUTDOWN was removed
+       in SGLang 1.0; use SGLANG_FORCE_SHUTDOWN." Measured on 1.0.0, both by
+       calling the hook and by running the real launch path.
+
+       Setting the old name buys nothing on the older images either: 0.5.10 reads
+       it but warns to use SGLANG_FORCE_SHUTDOWN, so the new name already worked
+       there, and 0.5.15 dropped the old one entirely. */}}
   {{- if $root.Values.lifecycle.forceShutdown }}
   {{- $chartEnv = concat $chartEnv (list
-        (dict "name" "SGLANG_FORCE_SHUTDOWN" "value" "1")
-        (dict "name" "SGL_FORCE_SHUTDOWN" "value" "1")) }}
+        (dict "name" "SGLANG_FORCE_SHUTDOWN" "value" "1")) }}
   {{- end }}
   {{- /* The engine command runs under cache_manager.py (see the command forms
        above); these tune the host-side slot pool it manages. */}}
