@@ -737,13 +737,16 @@ lifecycle:
   # re-checks every 5s, then schedulers get up to 15s to exit before being
   # killed. Anything still generating past this is cut off by the kubelet.
   shutdownReserveSeconds: 20
-  # Sets SGL_FORCE_SHUTDOWN=1 and SGLANG_FORCE_SHUTDOWN=1 (upstream renamed it;
-  # 0.5.10 still reads the old name but warns, 0.5.15 has dropped it), which asks
-  # SGLang to skip its drain and exit as soon as SIGTERM lands. Use it when you
-  # would rather drop in-flight requests than wait -- the preStop hook above still
-  # runs. This is a REQUEST to the engine, and an engine that never reads it -- a
-  # version that dropped the variable, or a pod deleted mid-load before the signal
-  # handler exists -- simply ignores it. preStopKill below is the enforcement.
+  # Sets SGLANG_FORCE_SHUTDOWN=1, which asks SGLang to skip its drain and exit as
+  # soon as SIGTERM lands. Use it when you would rather drop in-flight requests
+  # than wait -- the preStop hook above still runs. This is a REQUEST to the
+  # engine, and an engine that never reads it -- a pod deleted mid-load before the
+  # signal handler exists -- simply ignores it. preStopKill below is the
+  # enforcement.
+  #
+  # The chart no longer also sets the legacy SGL_FORCE_SHUTDOWN: SGLang 1.0
+  # refuses to start when any SGL_<X> is set for a registered SGLANG_<X>, so
+  # sending both names kept every 1.0 pod from starting.
   forceShutdown: true
   # Whether the preStop hook ends by killing SGLang itself: SIGTERM to PID 1, then
   # SIGKILL to its children after shutdownReserveSeconds if it is still up. Unlike
@@ -1140,7 +1143,7 @@ modelRoute:
     router: null
 
 # Additional environment variables on the SGLang container. Merged with
-# SGL_FORCE_SHUTDOWN when lifecycle.forceShutdown is on.
+# SGLANG_FORCE_SHUTDOWN when lifecycle.forceShutdown is on.
 # Bare numbers and bools are rendered as strings (EnvVar.value is a string),
 # but YAML parses some literals before the chart sees them: 0755 arrives as
 # 493, 0x1F as 31, and yes/no/on/off as true/false. Quote such a value
