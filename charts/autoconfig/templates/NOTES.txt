@@ -39,7 +39,8 @@ autoconfig controller 已部署到 namespace「{{ .Release.Namespace }}」。
   启动时判定一次的。漏了这一步 = 没人写 key-auth 的 defaultConfig.consumers,
   配上不再渲染该字段的网关 chart,就是该网关所有路由对所有调用方 401/403。
   0.5.1 起 ModelFleet 成员必填 backend.serviceRef("<namespace>/<serviceId>"):已有的
-  ModelFleet 先给每个成员补上,再做下面的第 2 步。
+  ModelFleet 在第 3 步之后、第 4 步之前给每个成员补上。不能提前补:旧 CRD 不认这个字段,
+  API server 会把它裁掉。
   0.5.2 adds APIConsumer spec.models (per-consumer model bindings) and ModelFleet
   status.boundConsumers; step 3 checks the first, so it fails on a 0.5.1 CRD.
     helm pull <repo>/autoconfig --version <ver> --untar      # 1) 取到 crds/
