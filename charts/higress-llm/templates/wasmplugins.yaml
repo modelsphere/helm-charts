@@ -3,7 +3,8 @@
 {{- /*
   No matchRules anywhere in this file: autoconfig adds one rule per ModelFleet
   route to key-auth, ai-statistics, ai-proxy and ai-backend-router (and to
-  ai-stream-guard for a fleet that turns it on), and keeps
+  ai-stream-guard for a fleet that turns it on), one rule per name route to
+  key-auth and model-binding, and keeps
   every rule it did not write. It only edits plugins that exist, so the chart
   creates all of them, unbound (defaultConfigDisable) where a plugin only acts
   on fleet routes. autoconfig looks for them in the fleet's
@@ -11,7 +12,8 @@
 */}}
 ---
 # Writes the request body's `model` into x-higress-llm-model, which the model
-# routes match on. Global: it has to run before a route is chosen, so it cannot
+# and name routes match on (a fleet's bound route matches x-higress-llm-fleet,
+# set by model-binding, instead). Global: it has to run before a route is chosen, so it cannot
 # be bound to the routes it chooses between. It only acts on POSTs to
 # /completions, /embeddings, /messages and similar, and overwrites a
 # client-supplied header of the same name there.
@@ -64,6 +66,34 @@ spec:
     # Placeholder: every consumer names its own header.
     keys: [x-higress-dummy-key]
     global_auth: {{ $v.globalAuth }}
+---
+# Per-caller model names. On a name route (a name some APIConsumer binds), it
+# reads the consumer key-auth wrote, puts the bound fleet into
+# x-higress-llm-fleet and moves x-higress-llm-model to x-higress-requested-model,
+# so the request is routed again onto that fleet's bound route. No fallback: a
+# caller without a binding gets 403, a request without a consumer 401.
+# The rules belong to autoconfig (one per name route, from APIConsumer bindings);
+# until this object exists autoconfig refuses every binding to a name other than
+# the fleet's own. Priority 300: after key-auth (310), whose consumer it reads,
+# and before every plugin whose rules must come from the bound route.
+apiVersion: extensions.higress.io/v1alpha1
+kind: WasmPlugin
+metadata:
+  name: model-binding
+  namespace: {{ .Release.Namespace }}
+spec:
+  url: {{ $v.plugins.modelBinding }}
+  phase: AUTHN
+  priority: 300
+  # A binder that cannot run must not leave a request on the name route, where
+  # ai-proxy has no rule and the caller's own key would go upstream.
+  failStrategy: FAIL_CLOSE
+  defaultConfigDisable: false
+  defaultConfig:
+    # Binds nothing: the plugin binds only in autoconfig's per-route rules. Not
+    # optional: with no global config and no rules the plugin fails to load, and
+    # a module that cannot load stalls config updates for every plugin.
+    bindings: {}
 ---
 # Token metrics and the per-request ai_log line, on fleet routes.
 apiVersion: extensions.higress.io/v1alpha1
