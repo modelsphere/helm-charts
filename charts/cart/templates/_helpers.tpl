@@ -68,3 +68,21 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- join " " $files -}}
 {{- end -}}
+
+{{/* Same list under the live ConfigMap projection mount (/workspace/config-live),
+     used by the wait-workers init in k8s-watch mode: it must re-read the live
+     projection, not the emptyDir seeded once at pod start. */}}
+{{- define "cart.configFilesLive" -}}
+{{- $files := list "/workspace/config-live/config.yaml" -}}
+{{- range .Values.configOverlays -}}
+{{- $files = append $files (printf "/workspace/config-live/%s" .key) -}}
+{{- end -}}
+{{- join " " $files -}}
+{{- end -}}
+
+{{/* ---- reload k8s-watch mode (autoconfig-reload with k8s-watch support) ---- */}}
+
+{{/* The <name>=<dir> pair for the k8s-watch mode: this chart's config
+     ConfigMap, watched at the standard mount path. A single quoted string, to
+     be used as the value of a --k8s-configmap flag. */}}
+{{- define "cart.k8sWatchArgs" -}}{{ printf "%s=/workspace/configs" (include "cart.configMapName" .) | quote }}{{- end -}}
