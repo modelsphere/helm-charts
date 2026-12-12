@@ -1,6 +1,11 @@
 ---
-# Headers only the gateway may set. Removed from every request, first in the
-# HTTP filter chain, before any wasm plugin:
+# Headers only the gateway may set. A Lua HTTP filter removes them from every
+# request, first in the HTTP filter chain, before any wasm plugin, then clears
+# the route cache. Removing a header after the route was chosen leaves the
+# route that the client copy selected: Envoy picks the route from the headers
+# as they arrived, and a removal does not clear that choice.
+# clearRouteCache() runs on every request, including when none of the headers
+# were present. Clearing when nothing was removed recomputes the same route.
 #
 # - x-mse-consumer: the authenticated caller. key-auth writes it after a
 #   successful check, but removes a client copy only where a key-auth rule
@@ -43,10 +48,13 @@ spec:
       value:
         name: modelsphere.strip-caller-headers
         typed_config:
-          "@type": type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
-          mutations:
-            request_mutations:
-            - remove: x-mse-consumer
-            - remove: x-higress-llm-fleet
-            - remove: x-higress-requested-model
-            - remove: x-higress-llm-model
+          "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+          inline_code: |
+            function envoy_on_request(request_handle)
+              local headers = request_handle:headers()
+              headers:remove("x-mse-consumer")
+              headers:remove("x-higress-llm-fleet")
+              headers:remove("x-higress-requested-model")
+              headers:remove("x-higress-llm-model")
+              request_handle:clearRouteCache()
+            end
