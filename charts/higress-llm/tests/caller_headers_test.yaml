@@ -1,6 +1,7 @@
 # The consumer name bills and routes: no client may choose it, nor the fleet a
-# binding resolved, nor the model header the routes match on. Fails if the strip is removed, gated, moved behind another
-# filter, or stops removing one of the headers.
+# binding resolved, nor the model header the routes match on. Fails if the strip
+# is removed, gated, moved behind another filter, stops removing one of the
+# headers, goes back to HeaderMutation, or drops clearRouteCache().
 suite: caller headers
 release:
   name: higress-llm
@@ -34,15 +35,31 @@ tests:
           path: spec.configPatches[0].patch.operation
           value: INSERT_FIRST
       - equal:
-          path: spec.configPatches[0].patch.value.typed_config["@type"]
-          value: type.googleapis.com/envoy.extensions.filters.http.header_mutation.v3.HeaderMutation
+          path: spec.configPatches[0].patch.value.name
+          value: modelsphere.strip-caller-headers
       - equal:
-          path: spec.configPatches[0].patch.value.typed_config.mutations.request_mutations
-          value:
-            - remove: x-mse-consumer
-            - remove: x-higress-llm-fleet
-            - remove: x-higress-requested-model
-            - remove: x-higress-llm-model
+          path: spec.configPatches[0].patch.value.typed_config["@type"]
+          value: type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+      - notExists:
+          path: spec.configPatches[0].patch.value.typed_config.mutations
+      - matchRegex:
+          path: spec.configPatches[0].patch.value.typed_config.inline_code
+          pattern: 'headers:remove\("x-mse-consumer"\)'
+      - matchRegex:
+          path: spec.configPatches[0].patch.value.typed_config.inline_code
+          pattern: 'headers:remove\("x-higress-llm-fleet"\)'
+      - matchRegex:
+          path: spec.configPatches[0].patch.value.typed_config.inline_code
+          pattern: 'headers:remove\("x-higress-requested-model"\)'
+      - matchRegex:
+          path: spec.configPatches[0].patch.value.typed_config.inline_code
+          pattern: 'headers:remove\("x-higress-llm-model"\)'
+      - matchRegex:
+          path: spec.configPatches[0].patch.value.typed_config.inline_code
+          pattern: 'request_handle:clearRouteCache\(\)'
+      - notMatchRegex:
+          path: spec.configPatches[0].patch.value.typed_config.inline_code
+          pattern: 'x-higress-fallback-from|X-HI-ORIGINAL-AUTH'
 
   - it: keeps the strip with spill off
     templates: [templates/caller-headers.yaml]
