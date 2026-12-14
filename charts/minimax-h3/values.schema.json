@@ -19,14 +19,14 @@
       ]
     },
     "numberOrString": {
-      "description": "Stringified onto the SGLang command line, so a number and its quoted form both work.",
+      "description": "Stringified onto the SGLang command line, so a number and its quoted form both work. The quoted form still has to be a number: anything else only fails later, on the command line.",
       "oneOf": [
         {
           "type": "number"
         },
         {
           "type": "string",
-          "minLength": 1
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
         }
       ]
     },
