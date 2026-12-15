@@ -1,0 +1,43 @@
+# model-binding: the object autoconfig looks for before it accepts a per-caller
+# model name, and the order it must keep relative to key-auth and ai-proxy.
+suite: model-binding
+release:
+  name: higress-llm
+  namespace: higress-system
+templates: [templates/wasmplugins.yaml]
+tests:
+  - it: renders model-binding in the release namespace, binding nothing
+    documentSelector: {path: metadata.name, value: model-binding}
+    asserts:
+      - equal: {path: metadata.namespace, value: higress-system}
+      - equal: {path: spec.url, value: oci://modelsphere.tencentcloudcr.com/4pdosc/higress-plugin-model-binding:0.1.0}
+      # The plugin fails to load without a global config: it must be sent one.
+      - equal: {path: spec.defaultConfigDisable, value: false}
+      - equal: {path: spec.defaultConfig, value: {bindings: {}}}
+      - equal: {path: spec.failStrategy, value: FAIL_CLOSE}
+      - notExists: {path: spec.matchRules}
+
+  # Phase AUTHN, priority between key-auth (it reads X-Mse-Consumer) and every
+  # plugin whose rules must come from the bound route. Higress runs higher
+  # priorities first within a phase, and AUTHN before the unphased plugins.
+  - it: runs after key-auth in AUTHN
+    documentSelector: {path: metadata.name, value: model-binding}
+    asserts:
+      - equal: {path: spec.phase, value: AUTHN}
+      - equal: {path: spec.priority, value: 300}
+  - it: keeps key-auth ahead of model-binding
+    documentSelector: {path: metadata.name, value: key-auth}
+    asserts:
+      - equal: {path: spec.phase, value: AUTHN}
+      - equal: {path: spec.priority, value: 310}
+  - it: keeps ai-proxy after model-binding
+    documentSelector: {path: metadata.name, value: ai-proxy}
+    asserts:
+      - notExists: {path: spec.phase}
+
+  - it: takes the image from plugins.modelBinding
+    documentSelector: {path: metadata.name, value: model-binding}
+    set:
+      plugins.modelBinding: oci://registry.example.com/plugins/model-binding:9.9.9
+    asserts:
+      - equal: {path: spec.url, value: oci://registry.example.com/plugins/model-binding:9.9.9}

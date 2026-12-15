@@ -1,0 +1,1042 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "minimax-h3 chart values",
+  "description": "Helm silently ignores a values key it does not recognise, so a misspelling is not an error -- it is a setting that quietly does not apply. This schema turns that class of mistake into a refusal at render time. model-catalog also requires every published chart it references to carry one (hack/validate-helm.js), because a catalog variant is nothing but a values fragment.",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "countOrEmpty": {
+      "description": "A count written as an integer or a string, or \"\" to mean unset.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^([0-9]+)?$"
+        }
+      ]
+    },
+    "numberOrString": {
+      "description": "Stringified onto the SGLang command line, so a number and its quoted form both work.",
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string",
+          "minLength": 1
+        }
+      ]
+    },
+    "intOrPercent": {
+      "description": "An IntOrString for a rollout bound: a bare count, a \"25%\" string, or \"\" to mean unset.",
+      "oneOf": [
+        {
+          "type": "integer",
+          "minimum": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^([0-9]+%?)?$"
+        }
+      ]
+    },
+    "scaler": {
+      "description": "LLMScaler settings. Every key may be overridden per pool under pools.<pool>.scaler.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "serverAddress": {
+          "type": "string"
+        },
+        "serverHeaders": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "minReplicas": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxReplicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "syncPeriodSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "retryPeriodSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deferTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "customProvider": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "namespace": {
+              "type": "string"
+            }
+          }
+        },
+        "scaleDown": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "behavior": {
+              "type": "string"
+            },
+            "maxStepReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "stabilizationWindowSeconds": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "sloRequirement": {
+      "description": "JobSLORequirement settings. Every key may be overridden per pool under pools.<pool>.sloRequirement.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "priority": {
+          "type": "integer"
+        },
+        "minReplicas": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxReplicas": {
+          "description": "Empty renders no maximumDeployment, which the decision server reads as an unmanaged service: the requirement exists but the pool is not scaled. Both spellings of empty are read that way, null and \"\".",
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^$"
+            }
+          ]
+        },
+        "queue": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxDepth": {
+              "description": "Empty: 5 for fl2va, 2 for ref2va.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "promql": {
+              "type": "string"
+            }
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sglang": {
+      "description": "The SGLang sidecar. This is also the shape of pools.<pool>.sglang, which is merged over this one key by key, so every key here is optional on both sides.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string"
+            },
+            "pullPolicy": {
+              "type": "string"
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "gpuCount": {
+          "$ref": "#/definitions/countOrEmpty"
+        },
+        "gpuResource": {
+          "type": "string"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "modelType": {
+              "type": "string"
+            },
+            "pipelineClassName": {
+              "type": "string"
+            },
+            "tpSize": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "ulyssesDegree": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "encoderParallel": {
+              "description": "Either \"auto\" or a degree.",
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "performanceMode": {
+              "type": "string"
+            },
+            "enableTorchCompile": {
+              "type": "boolean"
+            }
+          }
+        },
+        "extraArgs": {
+          "type": "array"
+        },
+        "extraEnv": {
+          "type": "array"
+        },
+        "extraVolumes": {
+          "type": "array"
+        },
+        "extraVolumeMounts": {
+          "type": "array"
+        },
+        "outputSubPath": {
+          "type": "string"
+        },
+        "model": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mountPath": {
+              "type": "string"
+            },
+            "hostPath": {
+              "type": "string"
+            },
+            "existingClaim": {
+              "type": "string"
+            },
+            "subPath": {
+              "type": "string"
+            }
+          }
+        },
+        "shmSize": {
+          "description": "/dev/shm, an emptyDir of medium Memory, which counts against the container's memory limit.",
+          "type": "string"
+        },
+        "preStop": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "drainDeadlineSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "lingerSeconds": {
+              "description": "Must exceed server.config.leaseSeconds; the render checks.",
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "terminationGracePeriodSeconds": {
+          "description": "Must cover preStop.drainDeadlineSeconds + preStop.lingerSeconds; the render checks.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "probe": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "path": {
+              "description": "Kept for reference; the probes exec a script instead.",
+              "type": "string"
+            },
+            "periodSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "failureThreshold": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "modelLoadedMinMiB": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "livenessPeriodSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "livenessFailureThreshold": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "resources": {
+          "type": "object"
+        },
+        "gpuProduct": {
+          "description": "Values of the nvidia.com/gpu.product node label. Empty does not constrain the GPU model.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "schedulerName": {
+          "type": "string"
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "serviceId": {
+      "description": "Release identity, and the default route name. Empty keeps modelRoute.route.",
+      "type": "string"
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Informational here: H3 has a fixed API.",
+          "type": "string"
+        },
+        "localPath": {
+          "type": "string"
+        },
+        "gpus": {
+          "$ref": "#/definitions/countOrEmpty"
+        },
+        "gpuResource": {
+          "type": "string"
+        }
+      },
+      "description": "Model placement in the shape a generic catalog engine writes it."
+    },
+    "schedulerName": {
+      "type": "string"
+    },
+    "priorityClassName": {
+      "type": "string"
+    },
+    "affinity": {
+      "type": "object"
+    },
+    "sharedStorage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mountPath": {
+          "type": "string"
+        },
+        "create": {
+          "type": "boolean"
+        },
+        "existingClaim": {
+          "type": "string"
+        },
+        "accessMode": {
+          "type": "string"
+        },
+        "storageClass": {
+          "type": "string"
+        },
+        "size": {
+          "description": "A quota, not a reservation.",
+          "type": "string"
+        }
+      },
+      "description": "The asset volume. It must be ReadWriteMany: a task generated on one replica is downloaded from another."
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "create": {
+          "type": "boolean"
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "existingSecretKey": {
+          "type": "string"
+        },
+        "fromSecret": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "passwordKey": {
+              "type": "string"
+            },
+            "user": {
+              "type": "string"
+            },
+            "database": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "createDatabase": {
+              "type": "boolean"
+            },
+            "cluster": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "description": "Two releases must not share one database: workers claim any queued task of their capability."
+    },
+    "pools": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fl2va": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "replicaCount": {
+              "description": "Ignored while the scaler is enabled: the LLMScaler owns spec.replicas then.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "modelSubdir": {
+              "type": "string"
+            },
+            "maxSurge": {
+              "$ref": "#/definitions/intOrPercent"
+            },
+            "maxUnavailable": {
+              "$ref": "#/definitions/intOrPercent"
+            },
+            "scaler": {
+              "$ref": "#/definitions/scaler"
+            },
+            "sloRequirement": {
+              "$ref": "#/definitions/sloRequirement"
+            },
+            "sglang": {
+              "$ref": "#/definitions/sglang"
+            }
+          }
+        },
+        "ref2va": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "replicaCount": {
+              "description": "Ignored while the scaler is enabled: the LLMScaler owns spec.replicas then.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "modelSubdir": {
+              "type": "string"
+            },
+            "maxSurge": {
+              "$ref": "#/definitions/intOrPercent"
+            },
+            "maxUnavailable": {
+              "$ref": "#/definitions/intOrPercent"
+            },
+            "scaler": {
+              "$ref": "#/definitions/scaler"
+            },
+            "sloRequirement": {
+              "$ref": "#/definitions/sloRequirement"
+            },
+            "sglang": {
+              "$ref": "#/definitions/sglang"
+            },
+            "turbo": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "lora": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "hostPath": {
+                      "type": "string"
+                    },
+                    "subdir": {
+                      "type": "string"
+                    },
+                    "weightName": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "scale": {
+                      "$ref": "#/definitions/numberOrString"
+                    },
+                    "alpha": {
+                      "$ref": "#/definitions/numberOrString"
+                    }
+                  }
+                },
+                "sampling": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "numInferenceSteps": {
+                      "$ref": "#/definitions/numberOrString"
+                    },
+                    "flowShift": {
+                      "$ref": "#/definitions/numberOrString"
+                    },
+                    "audioFlowShift": {
+                      "$ref": "#/definitions/numberOrString"
+                    }
+                  }
+                }
+              },
+              "description": "The 8-step Turbo LoRA. One switch drives the LoRA arguments, the mount and the server's sampling."
+            }
+          }
+        }
+      },
+      "description": "The two capability pools. A pool name is the capability the server answers for, so only these two exist."
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "rollout": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxSurge": {
+              "$ref": "#/definitions/intOrPercent"
+            },
+            "maxUnavailable": {
+              "$ref": "#/definitions/intOrPercent"
+            },
+            "progressDeadlineSeconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "preStopSleepSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string"
+            },
+            "pullPolicy": {
+              "type": "string"
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "apiService": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "nodePort": {
+              "$ref": "#/definitions/countOrEmpty"
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "externalSglangUrl": {
+          "type": "string"
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "leaseSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "pollSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "queueTimeoutSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxAttempts": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "queryRetentionDays": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "assetRetentionDays": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "allowPrivateUrls": {
+              "type": "boolean"
+            },
+            "readinessChecksDatabase": {
+              "type": "boolean"
+            },
+            "publicBaseUrl": {
+              "description": "__ROUTE__ is replaced by the resolved route name. Its tail must match modelRoute.route; the render checks.",
+              "type": "string"
+            },
+            "mediaTimeoutSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "backendTimeoutSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "backendReadyTimeoutSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "metricsBackendTimeoutSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "callbackAttempts": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "ref2vaNumInferenceSteps": {
+              "description": "Removed; migrate to pools.ref2va.turbo.sampling."
+            },
+            "ref2vaFlowShift": {
+              "description": "Removed; migrate to pools.ref2va.turbo.sampling."
+            },
+            "ref2vaAudioFlowShift": {
+              "description": "Removed; migrate to pools.ref2va.turbo.sampling."
+            }
+          }
+        },
+        "extraEnv": {
+          "type": "array"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "schedulerName": {
+          "type": "string"
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sglang": {
+      "$ref": "#/definitions/sglang"
+    },
+    "router": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "replicaCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string"
+            },
+            "pullPolicy": {
+              "type": "string"
+            }
+          }
+        },
+        "connectTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "preStop": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "drainSeconds": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fl2vaUrls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ref2vaUrls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "nodePort": {
+              "$ref": "#/definitions/countOrEmpty"
+            },
+            "annotations": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "extraEnv": {
+          "type": "array"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "schedulerName": {
+          "type": "string"
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        },
+        "interval": {
+          "type": "string"
+        },
+        "scrapeTimeout": {
+          "type": "string"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "labels": {
+          "description": "Must carry the Prometheus instance's release label, or the object is created and never scraped.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "relabelings": {
+          "type": "array"
+        },
+        "metricRelabelings": {
+          "type": "array"
+        }
+      }
+    },
+    "modelRoute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "apiGroup": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "nginx": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "route": {
+              "type": "string"
+            },
+            "service": {
+              "type": "string"
+            },
+            "outputConfigMap": {
+              "type": "string"
+            },
+            "selector": {
+              "type": "string"
+            }
+          }
+        },
+        "url": {
+          "type": "string"
+        },
+        "openrestyService": {
+          "description": "Legacy spelling of nginx.service.",
+          "type": "string"
+        },
+        "outputConfigMap": {
+          "description": "Legacy spelling of nginx.outputConfigMap.",
+          "type": "string"
+        },
+        "values": {
+          "description": "nginx.values in the CRD is map[string]string: a bare integer is refused there, so quote it here.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "monitor": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "outputConfigMap": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "gpuType": {
+              "type": "string"
+            }
+          },
+          "description": "Written by a generic deploy layer and not used by this chart."
+        }
+      }
+    },
+    "scaler": {
+      "$ref": "#/definitions/scaler"
+    },
+    "sloRequirement": {
+      "$ref": "#/definitions/sloRequirement"
+    },
+    "cart": {
+      "description": "Accepted for compatibility with generic catalog engines and not used by this chart: H3 has no CART tier. Left open on purpose -- nothing here reads a CART value, so there is no key set to be strict about.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "cache": {
+      "description": "Accepted for compatibility with generic catalog engines and not used by this chart: H3 has no compile cache to manage.",
+      "type": "object"
+    },
+    "image": {
+      "description": "Accepted for compatibility with generic catalog engines and not used by this chart, which has images of its own (server.image, router.image, sglang.image).",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

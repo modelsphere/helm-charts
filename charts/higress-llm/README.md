@@ -1,7 +1,7 @@
 # higress-llm
 
 The gateway-wide plugin config that makes a [Higress](https://higress.io) gateway an
-OpenAI-compatible entry in front of OpenResty. It renders no workload: six
+OpenAI-compatible entry in front of OpenResty. It renders no workload: seven
 `WasmPlugin` objects and two `EnvoyFilter`s for a gateway installed by the upstream
 `higress-core` chart (`https://higress.io/helm-charts`), in the same namespace.
 
@@ -9,6 +9,7 @@ OpenAI-compatible entry in front of OpenResty. It renders no workload: six
 |---|---|
 | `model-router` | reads `model` from the body into `x-higress-llm-model`, which the fleet Ingresses match |
 | `key-auth` | checks the caller's `Authorization: Bearer <key>` and the route's allow list (`FAIL_CLOSE`) |
+| `model-binding` | on a name route, maps the caller to the fleet its binding names and routes the request onto that fleet's bound route; no binding, no access (`FAIL_CLOSE`). Does nothing until autoconfig writes a binding |
 | `ai-statistics` | token metrics and `ai_log` per route, model and caller |
 | `ai-proxy` | replaces the caller's key with the one OpenResty accepts |
 | `ai-backend-router` | picks a backend by tier and weight; with `backendRouter.spill`, the `EnvoyFilter` replays a request that got 429/502/503/504 on the next tier |
@@ -18,7 +19,8 @@ OpenAI-compatible entry in front of OpenResty. It renders no workload: six
 objects and callers from `APIConsumer` objects (`routing.modelsphere.dev/v1alpha1`),
 which [autoconfig](../autoconfig) writes into the Ingresses and the plugins'
 `matchRules` and into key-auth's `defaultConfig.consumers`. It needs autoconfig 0.5.0
-or later (the ModelFleet and APIConsumer controllers).
+or later (the ModelFleet and APIConsumer controllers); per-caller model names
+(`model-binding`) need autoconfig 0.5.2 or later.
 
 ## Headers only the gateway may set
 
