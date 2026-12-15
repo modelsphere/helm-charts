@@ -1483,6 +1483,18 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/minimax-h3-0.2.0/minimax-h3-0.2.0.tgz
     version: 0.2.0
+  model-store:
+  - apiVersion: v2
+    appVersion: 0.3.0
+    created: "2026-12-15T08:29:56.764052731Z"
+    description: Unified ModelSphere Model Store chart (CRDs, node weight agent DaemonSet,
+      model-stored API, and Console 模型文件 plugin)
+    digest: 89fd12514efeb82e8cd2016ea0c19e1270e1d821029a4223adf2e22030e4f1f2
+    name: model-store
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/model-store-0.3.0/model-store-0.3.0.tgz
+    version: 0.3.0
   mooncake-master:
   - apiVersion: v2
     appVersion: 0.3.13
@@ -4172,4 +4184,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-12-15T07:06:17.063947248Z"
+generated: "2026-12-15T08:29:56.764461237Z"
