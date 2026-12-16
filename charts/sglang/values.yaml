@@ -631,6 +631,28 @@ hangWatcher:
     # Re-armed when the engine restarts (token counters go backwards).
     # Set 1 to effectively disable. Needs hang-watcher >= 0.1.26.
     warmupSec: 600
+    # How long the engine's /metrics may REFUSE CONNECTIONS before the sidecar
+    # stops calling it a hang and treats the instance as gone: it returns to its
+    # startup exemption, /healthz answers 200, and the engine's startupProbe owns
+    # the decision again.
+    #
+    # Without it the hang state has exactly one exit, a successful /metrics
+    # scrape, and /healthz backs the engine's livenessProbe -- so a replacement
+    # engine is killed the moment its port opens, before it is warm enough to be
+    # scraped, once per model load, indefinitely. Measured on a 59-minute load:
+    # three kills, and only a human restarting the sidecar container broke it.
+    # warmupSec does not cover this; it is measured from the first successful
+    # scrape, which such an engine never reaches.
+    #
+    # A non-200 or a scrape timeout does NOT count: the engine is answering, so
+    # it is wedged rather than gone, and wedged is what this sidecar restarts.
+    #
+    # Must stay above stallSec, or the reset would land in the same poll as the
+    # verdict and nothing could ever reach /healthz -- rejected at render time
+    # rather than silently raised. Detection is unaffected: a liveness kill
+    # lands ~10s after the hang verdict, far inside this window.
+    # Needs hang-watcher >= 0.1.29.
+    goneSec: 1800
     # Once token_progress has frozen past stallSec, probe the engine: 2xx = alive,
     # timeout/5xx = confirmed hang. On by default because the passive path cannot tell
     # "genuinely idle" from "scheduler wedged" -- running is 0 in both.

@@ -32,6 +32,17 @@
 {{- fail (printf "sglang: hangWatcher.config.logHang.stallSec (%d) must be below hangWatcher.config.stallSec (%d). Firing EARLIER is the whole point of the log fast path; at or past the main threshold it can never fire first, so enabling it would be a silent no-op. Lower it, or set logHang.enabled=false" $ls $ss) }}
 {{- end }}
 {{- end }}
+{{- /* goneSec is when the sidecar stops calling an unreachable engine hung and
+       treats the instance as gone. At or below stallSec the reset lands in the
+       same poll as the verdict, so no hang could ever reach /healthz and the
+       sidecar would never restart anything -- configured, inert, and silent.
+       The sidecar raises it internally rather than crash, but a value that does
+       not mean what it says belongs in a failed render, not in a log line
+       nobody reads. Same reasoning as the logHang.stallSec guard above. */}}
+{{- $gs := int ($c.goneSec | default 1800) }}
+{{- if le $gs (int ($c.stallSec | default 60)) }}
+{{- fail (printf "sglang: hangWatcher.config.goneSec (%d) must be above hangWatcher.config.stallSec (%d). Below it, the sidecar resets to its startup exemption in the same poll that would have declared the hang, so /healthz never reports one and nothing is ever restarted. Raise goneSec, or lower stallSec" $gs (int ($c.stallSec | default 60))) }}
+{{- end }}
 {{- /* Default the probe body to a 1-token /v1/completions for this model when it
        is left empty and the method is POST. GET probes (e.g. /health_generate)
        keep an empty body. */}}
@@ -60,6 +71,7 @@ data:
       "stall_sec": {{ $c.stallSec | default 60 }},
       "metrics_timeout_sec": {{ $c.metricsTimeoutSec | default 10 }},
       "warmup_sec": {{ $c.warmupSec | default 600 }},
+      "gone_sec": {{ $gs }},
       "active_probe_enabled": {{ $c.activeProbeEnabled | default false }},
       "active_probe_path": {{ $c.activeProbePath | default "/health_generate" | quote }},
       "active_probe_method": {{ $c.activeProbeMethod | default "GET" | quote }},
