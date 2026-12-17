@@ -1,0 +1,62 @@
+# Synthetic credentials for the in-memory Kubernetes provider.
+suite: Standalone PostgreSQL upgrade safety
+release:
+  name: movie
+  namespace: video
+  upgrade: true
+templates:
+  - templates/db-secret.yaml
+  - templates/database.yaml
+  - templates/postgres.yaml
+kubernetesProvider:
+  scheme:
+    "v1/Secret":
+      gvr: {version: v1, resource: secrets}
+      namespaced: true
+    "v1/PersistentVolumeClaim":
+      gvr: {version: v1, resource: persistentvolumeclaims}
+      namespaced: true
+  objects:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: data-retained-postgres-0, namespace: video}
+    - apiVersion: v1
+      kind: Secret
+      metadata: {name: movie-postgres-auth, namespace: video}
+      data: {admin-password: YWRtaW4=, app-password: dGVzdA==}
+
+tests:
+  - it: preserves both database passwords without reading CNPG credentials
+    template: templates/db-secret.yaml
+    set:
+      database.standalone.enabled: true
+    asserts:
+      - hasDocuments: {count: 2}
+      - documentIndex: 0
+        equal:
+          path: data
+          value: {admin-password: YWRtaW4=, app-password: dGVzdA==}
+      - documentIndex: 1
+        equal: {path: data.url, decodeBase64: true, value: "postgresql://phanmovie:test@movie-postgres:5432/phanmovie"}
+
+  - it: refuses to replace lost credentials for a retained volume
+    release: {name: retained}
+    template: templates/db-secret.yaml
+    set:
+      database.standalone.enabled: true
+    asserts:
+      - failedTemplate: {errorPattern: 'restore its credentials'}
+
+  - it: skips the CNPG Database in standalone mode
+    template: templates/database.yaml
+    set:
+      database.standalone.enabled: true
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: creates no standalone resources for an existing database
+    template: templates/postgres.yaml
+    set:
+      database.existingSecret: external-db
+    asserts:
+      - hasDocuments: {count: 0}

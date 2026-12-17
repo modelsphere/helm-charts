@@ -1,5 +1,5 @@
 # Synthetic credentials for the in-memory Kubernetes provider.
-suite: CloudNativePG database provisioning
+suite: PostgreSQL connection sources and CloudNativePG provisioning
 release:
   name: movie
   namespace: video
@@ -10,6 +10,9 @@ kubernetesProvider:
   scheme:
     "v1/Secret":
       gvr: {version: v1, resource: secrets}
+      namespaced: true
+    "v1/PersistentVolumeClaim":
+      gvr: {version: v1, resource: persistentvolumeclaims}
       namespaced: true
   objects:
     - apiVersion: v1
@@ -22,7 +25,7 @@ kubernetesProvider:
       data: {username: "dA==", password: "dA=="}
     - apiVersion: v1
       kind: Secret
-      metadata: {name: movie-db, namespace: video}
+      metadata: {name: movie-db, namespace: video, annotations: {meta.helm.sh/release-name: movie}}
       data: {PHANMOVIE_INTERNAL_TOKEN: "dGVzdA=="}
 tests:
   - it: creates a retained database in the CNPG namespace
@@ -82,3 +85,59 @@ tests:
     template: templates/db-secret.yaml
     asserts:
       - failedTemplate: {errorPattern: 'does not match the username'}
+
+  - it: a direct URL wins over an existing Secret and skips the CNPG password lookup
+    capabilities:
+      apiVersions: ["v1/Secret"]
+    set:
+      database.url: postgresql://db.example.org/video?sslmode=require
+      database.existingSecret: alternate
+      database.fromSecret.name: absent
+    template: templates/db-secret.yaml
+    asserts:
+      - equal: {path: data.url, decodeBase64: true, value: "postgresql://db.example.org/video?sslmode=require"}
+      - equal: {path: data.PHANMOVIE_INTERNAL_TOKEN, decodeBase64: true, value: test}
+
+  - it: keeps the generated token when moving to an external DSN Secret
+    release: {upgrade: true}
+    set:
+      database.existingSecret: external-db
+    template: templates/db-secret.yaml
+    asserts:
+      - equal: {path: metadata.name, value: movie-token}
+      - notExists: {path: data.url}
+      - equal: {path: data.PHANMOVIE_INTERNAL_TOKEN, decodeBase64: true, value: test}
+
+  - it: can read a password Secret for a host with no CNPG resources
+    capabilities:
+      apiVersions: ["v1/Secret"]
+    set:
+      database.fromSecret.host: pg.example.org
+      database.fromSecret.database: video
+      database.fromSecret.createDatabase: false
+    template: templates/db-secret.yaml
+    asserts:
+      - matchRegex: {path: data.url, decodeBase64: true, pattern: '@pg\.example\.org:5432/video$'}
+
+  - it: honors the switch to disable CNPG provisioning
+    set:
+      database.fromSecret.createDatabase: false
+    template: templates/database.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: a supplied DSN Secret skips database creation
+    set:
+      database.existingSecret: video-db
+    template: templates/database.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: preserves the service token when upgrading a standalone release
+    release: {upgrade: true}
+    template: templates/db-secret.yaml
+    set:
+      database.standalone.enabled: true
+    asserts:
+      - documentIndex: 1
+        equal: {path: data.PHANMOVIE_INTERNAL_TOKEN, decodeBase64: true, value: test}

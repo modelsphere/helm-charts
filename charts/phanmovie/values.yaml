@@ -21,17 +21,39 @@ sharedStorage:
   storageClass: ""
   size: 500Gi
 
-# CloudNativePG only. The ModelSphere installer uses middleware/cnpg-rw.
-# The role must already exist on the cluster and match the password Secret.
+# Optional standalone PostgreSQL is exclusive with a URL or existing Secret.
+# Otherwise, with create=true, precedence is url, existingSecret, then fromSecret.
+# The URL and existing Secret modes use an already provisioned PostgreSQL database.
 database:
+  url: ""                # Prefer a Secret for real credentials.
+  create: true           # Manage the DSN Secret. If false, supply existingSecret.
+  existingSecret: ""     # In the release namespace. Contains a full PostgreSQL URL.
+  existingSecretKey: url
+  # Default CloudNativePG setup. The login role must match the password Secret.
   fromSecret:
     namespace: middleware
     cluster: cnpg
     name: cnpg-rw
+    host: ""            # Empty selects the cluster's read-write Service.
+    createDatabase: true # Only create a CNPG Database when database is empty.
     passwordKey: password
     user: phanmovie
     port: 5432
-    database: ""        # Empty creates a retained, per-release CNPG Database.
+    database: ""        # Empty uses the per-release database name.
+  # Opt in for a single PostgreSQL instance in the release namespace.
+  standalone:
+    enabled: false
+    image:
+      repository: docker.io/library/postgres
+      tag: "16-bookworm"
+      pullPolicy: IfNotPresent
+    storageClass: ""     # Empty selects the default RWO StorageClass.
+    size: 10Gi
+    nodeSelector: {}
+    tolerations: []
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 1Gi}
 
 runtime:
   # Optional existing Secret for PHANMOVIE_INTERNAL_TOKEN only.

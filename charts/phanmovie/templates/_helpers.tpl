@@ -84,10 +84,10 @@ phanmovie.io/pool: {{ . | quote }}
 {{- end }}
 - name: PHANMOVIE_DATABASE_URL
   valueFrom:
-    secretKeyRef: {name: {{ $secret | quote }}, key: url}
+    secretKeyRef: {name: {{ $secret | quote }}, key: {{ include "phanmovie.dbSecretKey" .root | quote }}}
 - name: PHANMOVIE_INTERNAL_TOKEN
   valueFrom:
-    secretKeyRef: {name: {{ $v.runtime.existingSecret | default $secret | quote }}, key: PHANMOVIE_INTERNAL_TOKEN}
+    secretKeyRef: {name: {{ include "phanmovie.tokenSecretName" .root | quote }}, key: PHANMOVIE_INTERNAL_TOKEN}
 - name: PHANMOVIE_POOL
   value: {{ .pool | quote }}
 - name: PHANMOVIE_RECIPE_REVISION
@@ -191,13 +191,17 @@ phanmovie.io/pool: {{ . | quote }}
 {{- if and $v.server.enabled (not $v.sharedStorage.create) (not $v.sharedStorage.existingClaim) -}}
 {{- fail "sharedStorage.create=false requires sharedStorage.existingClaim" -}}
 {{- end -}}
-{{- if and $v.server.enabled (.Capabilities.APIVersions.Has "v1/Secret") -}}
-{{- if and (not $v.database.fromSecret.database) (not (.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1/Database")) -}}
+{{- if and $v.server.enabled (eq (include "phanmovie.databaseSource" .) "fromSecret") (.Capabilities.APIVersions.Has "v1/Secret") -}}
+{{- $f := $v.database.fromSecret -}}
+{{- if and (dig "createDatabase" true $f) (not $f.database) (not (.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1/Database")) -}}
 {{- fail "install the CloudNativePG Database CRD before deploying Phanmovie" -}}
 {{- end -}}
-{{- if and $v.database.fromSecret.database (not (.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1/Cluster")) -}}
-{{- fail "an existing database requires a CloudNativePG cluster" -}}
+{{- if and (dig "createDatabase" true $f) $f.database (not $f.host) (not (.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1/Cluster")) -}}
+{{- fail "the default read-write service for an existing database requires a CloudNativePG cluster" -}}
 {{- end -}}
+{{- end -}}
+{{- if and (not $v.server.enabled) ($v.database.standalone).enabled -}}
+{{- fail "database.standalone.enabled requires server.enabled=true" -}}
 {{- end -}}
 {{- $reserved := dict -}}
 {{- range $env := $v.runtime.extraEnv -}}

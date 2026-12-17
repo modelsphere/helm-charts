@@ -2,8 +2,13 @@ Phanmovie ({{ .Chart.AppVersion }}) in {{ .Release.Namespace }}
 
 {{- if .Values.server.enabled }}
 Pools: {{ include "phanmovie.enabledPools" . | fromJson | keys | sortAlpha | join ", " }}
-CloudNativePG: {{ .Values.database.fromSecret.namespace }}/{{ .Values.database.fromSecret.cluster }}
+{{- if eq (include "phanmovie.databaseSource" .) "fromSecret" }}
 Database: {{ include "phanmovie.databaseName" . }}
+{{- else if eq (include "phanmovie.databaseSource" .) "standalone" }}
+PostgreSQL: {{ include "phanmovie.name" . }}-postgres (single instance)
+Back up the database and keep the PostgreSQL auth Secret with the retained data volume.
+{{- end }}
+PostgreSQL connection Secret: {{ include "phanmovie.dbSecretName" . }}
 {{- else }}
 Router only. Verify connectivity to the configured external pools.
 {{- end }}

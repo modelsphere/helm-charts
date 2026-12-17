@@ -1,8 +1,16 @@
 {{- if .Values.server.enabled }}
+{{- $mode := include "phanmovie.databaseSource" . }}
+{{- $dbRevision := "" }}
+{{- if eq $mode "fromSecret" }}
 {{- $source := .Values.database.fromSecret }}
 {{- $secret := lookup "v1" "Secret" $source.namespace $source.name | default dict }}
 {{- $revision := (default dict $secret.metadata).resourceVersion | default "" }}
-{{- $dbRevision := printf "%s/%s" (toJson $source) $revision | sha256sum }}
+{{- $dbRevision = printf "%s/%s" (toJson $source) $revision | sha256sum }}
+{{- else if eq $mode "standalone" }}
+{{- $dbRevision = "standalone" }}
+{{- else if eq $mode "url" }}
+{{- $dbRevision = .Values.database.url | sha256sum }}
+{{- end }}
 {{- range $pool, $config := include "phanmovie.enabledPools" . | fromJson }}
 {{- $models := mergeOverwrite (deepCopy $.Values.models) (default (dict) $config.models) }}
 {{- if not ($config.models).hostPath }}
@@ -64,14 +72,43 @@ spec:
         {{- $labels | nindent 8 }}
         app: {{ printf "%s-%s" $.Release.Name $.Chart.Name | trunc 63 | trimSuffix "-" | quote }}
       {{- $annotations := mergeOverwrite (deepCopy $.Values.server.podAnnotations) $.Values.executor.podAnnotations (default dict $poolExecutor.podAnnotations) }}
-      {{- $_ := set $annotations "phanmovie.io/cnpg" $dbRevision }}
-      annotations: {{- toYaml $annotations | nindent 8 }}
+      {{- if $dbRevision }}
+      {{- $_ := set $annotations "phanmovie.io/database" $dbRevision }}
+      {{- end }}
+      {{- with $annotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ add $drainSeconds 30 }}
       {{- with include "phanmovie.scheduling" (dict "root" $ "pool" $poolExecutor "component" $.Values.executor "server" $.Values.server) }}
       {{- . | nindent 6 }}
+      {{- end }}
+      {{- if eq $mode "standalone" }}
+      initContainers:
+        - name: wait-for-postgres
+          {{- include "phanmovie.containerImage" (dict "root" $ "component" "server") | nindent 10 }}
+          env:
+            - name: PHANMOVIE_DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: {{ include "phanmovie.dbSecretName" $ | quote }}, key: url}
+          command:
+            - python
+            - -c
+            - |
+              import os, time
+              import psycopg
+              for attempt in range(60):
+                  try:
+                      with psycopg.connect(os.environ["PHANMOVIE_DATABASE_URL"], connect_timeout=5):
+                          break
+                  except psycopg.OperationalError:
+                      if attempt % 10 == 0:
+                          print("Waiting for PostgreSQL login", flush=True)
+                      time.sleep(3)
+              else:
+                  raise SystemExit("PostgreSQL login failed. Check the database Pod and Secret.")
       {{- end }}
       containers:
         - name: server

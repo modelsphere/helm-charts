@@ -1,3 +1,4 @@
+import base64
 import json
 import shutil
 import subprocess
@@ -523,9 +524,11 @@ def test_nested_gateway_rejects_invalid_values(key):
 
 
 @pytest.mark.parametrize("values", [
-    {"database": {"url": "postgresql://localhost/old"}},
-    {"database": {"existingSecret": "other-db"}},
-    {"database": {"fromSecret": {"host": "other"}}},
+    {"database": {"url": "http://localhost/old"}},
+    {"database": {"existingSecret": "other-db", "existingSecretKey": ""}},
+    {"database": {"existingSecret": "movie-token"}},
+    {"database": {"create": False}},
+    {"database": {"fromSecret": {"host": "other/path"}}},
     {"database": {"fromSecret": {"name": ""}}},
     {"runtime": {"existingSecret": "movie-db"}},
     {"runtime": {"databaseUrl": "postgresql://localhost/old"}},
@@ -649,3 +652,134 @@ def test_connected_install_requires_cnpg(database, message):
         text=True, capture_output=True, check=False,
     )
     assert result.returncode and message in result.stderr
+
+
+@pytest.mark.parametrize(("database", "db_name", "key", "token_name"), [
+    ({"url": "postgresql://db/video", "existingSecret": "ignored"}, "movie-db", "url", "movie-db"),
+    ({"existingSecret": "pg"}, "pg", "url", "movie-token"),
+    ({"existingSecret": "pg", "existingSecretKey": "dsn", "create": False}, "pg", "dsn", "movie-token"),
+])
+def test_external_postgres_skips_cnpg_and_keeps_a_shared_token(database, db_name, key, token_name):
+    result = subprocess.run(
+        ["helm", "template", "movie", str(CHART), "-n", "video", "--api-versions", "v1/Secret", "-f", "-"],
+        input=json.dumps({"database": database}), capture_output=True, text=True, check=True,
+    )
+    docs = list(yaml.safe_load_all(result.stdout))
+    assert not any(d["kind"] == "Database" for d in docs)
+    secret, = [d for d in docs if d["kind"] == "Secret"]
+    assert secret["metadata"]["name"] == token_name
+    data = secret["data"]
+    assert len(base64.b64decode(data["PHANMOVIE_INTERNAL_TOKEN"])) == 64
+    if "url" in database:
+        assert base64.b64decode(data["url"]).decode() == database["url"]
+        assert database["url"] not in result.stdout
+    else:
+        assert "url" not in data
+    checked = 0
+    for d in docs:
+        if d["kind"] != "Deployment" or d["metadata"]["name"] == "movie-router":
+            continue
+        for container in d["spec"]["template"]["spec"]["containers"]:
+            env = {e["name"]: e.get("valueFrom", {}).get("secretKeyRef") for e in container["env"]}
+            assert env["PHANMOVIE_DATABASE_URL"] == {"name": db_name, "key": key}
+            assert env["PHANMOVIE_INTERNAL_TOKEN"] == {"name": token_name, "key": "PHANMOVIE_INTERNAL_TOKEN"}
+            checked += 1
+    assert checked == 8
+
+
+def test_existing_runtime_secret_can_supply_both_keys_when_explicitly_selected():
+    docs = resources({
+        "runtime": {"existingSecret": "legacy"},
+        "database": {"existingSecret": "legacy", "existingSecretKey": "PHANMOVIE_DATABASE_URL"},
+    })
+    assert not any(kind in ("Secret", "Database") for kind, _ in docs)
+    for c in docs["Deployment", "movie-dfr-msr"]["spec"]["template"]["spec"]["containers"]:
+        refs = {e["name"]: e.get("valueFrom", {}).get("secretKeyRef") for e in c["env"]}
+        for key in ("PHANMOVIE_DATABASE_URL", "PHANMOVIE_INTERNAL_TOKEN"):
+            assert refs[key] == {"name": "legacy", "key": key}
+
+
+def test_url_change_triggers_a_rollout_without_exposing_the_dsn():
+    def revision(url):
+        docs = resources({"database": {"url": url}, "runtime": {"existingSecret": "token"}})
+        assert set(docs["Secret", "movie-db"]["data"]) == {"url"}
+        metadata = docs["Deployment", "movie-dfr-msr"]["spec"]["template"]["metadata"]
+        return metadata["annotations"]["phanmovie.io/database"]
+
+    assert revision("postgresql://db/one") != revision("postgresql://db/two")
+
+
+def test_single_pool_with_standalone_postgres():
+    overrides = {
+        "models": {"hostPath": "/custom/models"},
+        "executor": {"nodeSelector": {"example.org/gpu": "yes"}},
+        "imagePullSecrets": [{"name": "pull-images"}],
+        "database": {"standalone": {
+            "storageClass": "block", "size": "16Gi",
+            "nodeSelector": {"example.org/database": "yes"},
+            "image": {"repository": "registry.example.org/postgres"},
+        }},
+    }
+    result = subprocess.run(
+        ["helm", "template", "movie", str(CHART), "-n", "video", "--api-versions", "v1/Secret",
+         "-f", str(CHART / "examples/single-pool.yaml"),
+         "-f", str(CHART / "examples/standalone.yaml"), "-f", "-"],
+        input=json.dumps(overrides), capture_output=True, text=True, check=True,
+    )
+    docs = {(d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(result.stdout)}
+    assert not any(kind == "Database" for kind, _ in docs)
+    assert set(route_map(docs)) == {"ti2vid_two_stages"}
+    output = docs["PersistentVolumeClaim", "movie-output"]["spec"]
+    assert output["resources"]["requests"]["storage"] == "50Gi"
+    pg = docs["StatefulSet", "movie-postgres"]["spec"]
+    service = docs["Service", pg["serviceName"]]["spec"]
+    assert service["selector"] == pg["selector"]["matchLabels"]
+    assert service["clusterIP"] == "None" and pg["replicas"] == 1
+    claim = pg["volumeClaimTemplates"][0]["spec"]
+    assert claim["accessModes"] == ["ReadWriteOnce"] and claim["storageClassName"] == "block"
+    assert claim["resources"]["requests"]["storage"] == "16Gi"
+    spec = pg["template"]["spec"]
+    assert spec["nodeSelector"] == {"example.org/database": "yes"}
+    assert spec["imagePullSecrets"] == overrides["imagePullSecrets"]
+    assert spec["containers"][0]["image"] == "registry.example.org/postgres:16-bookworm"
+    auth = docs["Secret", "movie-postgres-auth"]
+    assert auth["metadata"]["annotations"]["helm.sh/resource-policy"] == "keep"
+    assert all(v["secret"]["secretName"] == "movie-postgres-auth" for v in spec["volumes"])
+    password = base64.b64decode(auth["data"]["app-password"]).decode()
+    assert len(password) == 48 and auth["data"]["app-password"] != auth["data"]["admin-password"]
+    db = docs["Secret", "movie-db"]["data"]
+    assert set(db) == {"url", "PHANMOVIE_INTERNAL_TOKEN"}
+    assert base64.b64decode(db["url"]).decode() == f"postgresql://phanmovie:{password}@movie-postgres:5432/phanmovie"
+    pool = docs["Deployment", "movie-ti2vid-two-stages"]["spec"]["template"]["spec"]
+    models = next(v for v in pool["volumes"] if v["name"] == "models")
+    assert models["hostPath"]["path"] == "/custom/models"
+    for container in pool["containers"]:
+        settings = {e["name"]: e.get("value") for e in container["env"]}
+        assert settings["PHANMOVIE_MODEL_ROOT"] == "/mnt/models"
+        assert settings["PHANMOVIE_TRANSFORMER"] == "diffusion_models/Phai-M1-22b-dev-transformer-bf16.safetensors"
+    assert pool["nodeSelector"] == overrides["executor"]["nodeSelector"]
+    assert pool["containers"][1]["resources"]["limits"]["nvidia.com/gpu"] == 2
+    for container in pool["containers"] + pool["initContainers"]:
+        env = {v["name"]: v for v in container["env"]}
+        assert env["PHANMOVIE_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {"name": "movie-db", "key": "url"}
+    assert "movie-postgres-auth" not in json.dumps(pool)
+    assert password not in result.stdout
+
+
+@pytest.mark.parametrize("conflict", [
+    {"url": "postgresql://db/existing"},
+    {"existingSecret": "external-db"},
+    {"create": False},
+])
+def test_standalone_rejects_conflicting_database_sources(conflict):
+    result = template({"database": {"standalone": {"enabled": True}, **conflict}})
+    assert result.returncode != 0 and "database.standalone.enabled requires" in result.stderr
+
+
+def test_router_only_rejects_standalone_database():
+    result = template({
+        "database": {"standalone": {"enabled": True}},
+        "server": {"enabled": False},
+        "router": {"poolUrls": {"ti2vid_two_stages": ["http://video:8000"]}},
+    })
+    assert result.returncode != 0 and "database.standalone.enabled requires server.enabled=true" in result.stderr

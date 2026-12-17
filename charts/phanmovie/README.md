@@ -11,31 +11,144 @@ Client → Router ┬→ ti2vid_two_stages   Server + Executor × N
                 ├→ msr_two_stages      Server + Executor × N
                 ├→ dfr_high_quality    Server + Executor × N
                 └→ dfr_msr             Server + Executor × N
-                   shared output volume and one CloudNativePG database per release
+                   shared output volume and one PostgreSQL database per release
 ```
 
 ## Prerequisites
 
 | Resource | Requirement |
 | --- | --- |
-| Database | An existing CloudNativePG (CNPG) cluster, a login role and a matching password Secret. See [Database](#database). |
+| Database | CloudNativePG (CNPG) by default, an existing PostgreSQL database, or an optional single PostgreSQL instance. See [Database](#database). |
 | Storage | An RWX StorageClass or `sharedStorage.existingClaim`. The chart requests 500 GiB by default and marks the claim for retention on uninstall. |
 | Models | Stage the weights on each GPU node under `/data/models` or set `models.existingClaim` to a read-only model volume. The chart does not download weights. |
 | GPUs | Two GPUs per pool Pod, with a device plugin exposing `nvidia.com/gpu` or the resource selected by `model.gpuResource`. |
 | Images | Check that the nodes can pull `4pdosc/phanmovie-router`, `4pdosc/phanmovie-server` and `4pdosc/phanmovie-executor` at the version in [Chart.yaml](Chart.yaml). |
 
+## Install a single pool
+
+From the helm-charts repository root, combine [examples/single-pool.yaml](examples/single-pool.yaml)
+with a private values file outside the repository. The example runs one Router and
+one two-GPU text/image-to-video Pod and requests 50 GiB of shared output storage.
+Values in the last file take precedence. Supply both files on every upgrade.
+
+### New installation with PostgreSQL
+
+Start with [examples/standalone.yaml](examples/standalone.yaml). Copy it outside
+the repository and adjust the model directory and storage classes for your cluster.
+
+```bash
+cp -n charts/phanmovie/examples/standalone.yaml ../video.local.yaml
+```
+
+- Set `models.hostPath` to the parent of the split model files. This example
+  expects `/srv/video-models/diffusion_models/Phai-M1-22b-dev-transformer-bf16.safetensors`.
+  Check the [required files](https://github.com/modelsphere/phanmovie/blob/main/env.md#model-files).
+  For a different layout, adjust `models.root` and `PHANMOVIE_TRANSFORMER`.
+  Helm replaces the entire `runtime.extraEnv` list on override.
+- Set `executor.nodeSelector` if only some nodes have those files. For a model
+  volume, use `models.existingClaim` instead of a node-local directory.
+- If the default StorageClass cannot provision both volume types, specify
+  `database.standalone.storageClass` for the ReadWriteOnce database and
+  `sharedStorage.storageClass` for ReadWriteMany outputs.
+- Override the [image settings](#configuration) when using a mirror.
+
+### Existing PostgreSQL or CloudNativePG
+
+For an existing database, replace the entire `database` block in your copy with the
+following. The Secret must already contain the full PostgreSQL URL. Keep the same
+Secret and release name when upgrading an existing installation.
+
+```yaml
+database:
+  create: false
+  existingSecret: video-postgres
+  existingSecretKey: url
+```
+
+For CloudNativePG, omit the `database` block to use the [defaults](#cloudnativepg-defaults)
+or configure `database.fromSecret` for the correct login role and cluster.
+
+### Deploy and verify
+
+Choose one database option before running the commands. Check your current context.
+For a namespace-scoped account, use an existing namespace and omit `--create-namespace`.
+
+```bash
+chart=charts/phanmovie
+helm upgrade --install movie "$chart" -n video --create-namespace \
+  -f "$chart/examples/single-pool.yaml" -f ../video.local.yaml \
+  --wait --timeout 30m
+kubectl -n video get deployments,statefulsets,pods,svc,pvc
+kubectl -n video port-forward svc/movie-router 8080:8080
+```
+
+In another terminal, run `curl -fsS http://127.0.0.1:8080/readyz` and
+`curl -fsS http://127.0.0.1:8080/api/v3/contents/generations/config`.
+[Submit a generation request](https://github.com/modelsphere/phanmovie/blob/main/api.md)
+to verify the mounted weights. Model loading can happen on the first request.
+
+For local validation, run
+`helm lint --strict "$chart" -f "$chart/examples/single-pool.yaml" -f ../video.local.yaml`. Offline `helm template` cannot read
+live credentials. It generates fresh credentials for standalone mode and omits
+the connection Secret for a CNPG password lookup. Deploy with connected Helm so it
+can reuse credentials. Restrict access to rendered Secrets and Helm release history.
+
 ## Database
 
-**Only CloudNativePG is supported.** The chart uses the existing cluster's read-write
-Service, `<cluster>-rw.<namespace>.svc.cluster.local`. Set these fields under
-`database.fromSecret` in [values.yaml](values.yaml).
+### Standalone PostgreSQL
+
+`database.standalone.enabled: true` starts a single PostgreSQL 16 StatefulSet,
+a headless Service and a 10 GiB ReadWriteOnce claim in the release namespace.
+This option is for testing and small deployments. It provides no replication or
+automatic backup. It needs no CNPG operator, cross-namespace lookup, separate SQL
+script or pre-created Secret. Keep `database.create: true`, leave `database.url`
+and `database.existingSecret` empty and omit `database.fromSecret` overrides.
+
+The chart generates separate admin and application passwords. An initialization
+script creates the `phanmovie` login and database. Application Pods wait for the
+login to work and receive only the application URL and internal token. Under
+`database.standalone`, configure `image.repository`, `image.tag`, `image.pullPolicy`,
+`storageClass`, `size`, `nodeSelector`, `tolerations` and `resources`. Use an image
+compatible with the official `postgres:16-bookworm` initialization scripts and
+data layout. Global `imagePullSecrets` also apply to PostgreSQL.
+
+Keep the StatefulSet name, storage class and volume size stable across upgrades.
+With the default resource names, uninstall retains `data-<release>-postgres-0`
+and `<release>-postgres-auth`. Back them up together. Reinstall with the same name
+and namespace to reuse them. Helm stops if it finds the data claim without its
+credentials. Switching modes does not migrate an existing database.
+
+### External database sources
+
+Use a dedicated PostgreSQL database for each release. The role needs permission to
+create tables. When standalone mode is disabled and `database.create: true`,
+the chart selects the first configured source in the following order.
+
+| Priority | Setting | Behavior |
+| --- | --- | --- |
+| 1 | `database.url` | Store a full PostgreSQL URL in `<release>-db`. Intended for explicit overrides and offline CI. |
+| 2 | `database.existingSecret` | Read the URL directly from a Secret in the release namespace. `database.existingSecretKey` defaults to `url`. |
+| 3 | `database.fromSecret` | Read a password with Helm `lookup` and build the connection URL. The default uses CloudNativePG. |
+
+The first two options require an existing database and skip both the CNPG password
+lookup and Database resource. For production, prefer a pre-created Secret so
+credentials stay out of Helm values and command history. For example, use
+`--set database.existingSecret=video-postgres --set database.existingSecretKey=dsn`.
+Setting `database.create=false` forces the existing Secret option and requires
+`database.existingSecret`. Keep `database.url` empty in that mode.
+
+### CloudNativePG defaults
+
+Set these fields under `database.fromSecret` in [values.yaml](values.yaml).
 
 | Field | Default | Purpose |
 | --- | --- | --- |
 | `namespace` / `cluster` | `middleware` / `cnpg` | Namespace and name of the existing CNPG Cluster |
 | `name` / `passwordKey` | `cnpg-rw` / `password` | Source Secret and password key in the CNPG namespace |
 | `user` / `port` | `phanmovie` / `5432` | Existing login role and read-write Service port |
-| `database` | empty | Create a dedicated database, or supply the name of an existing CNPG database to skip creation |
+| `host` | empty | Defaults to `<cluster>-rw.<namespace>.svc.cluster.local`. Override for a different PostgreSQL host. |
+| `database` | empty | Use the per-release name, or select an existing database by name. |
+| `createDatabase` | `true` | Create a CNPG Database only when `database` is empty. Set to `false` for a pre-provisioned database. |
 
 Check the role before installing. The ModelSphere Secret named `cnpg-rw` may belong to
 the H3 role. For a dedicated `phanmovie` login, provision the role on CNPG and point
@@ -44,74 +157,30 @@ it against `user`. Helm needs permission to read the source Secret, manage Secre
 in the release namespace and manage Database resources in the CNPG namespace when
 creating a database. Keep access to Helm release records and rendered Secrets restricted.
 
-With `database` empty, the chart creates a
+With `database` empty and `createDatabase` enabled, the chart creates a
 [CNPG Database](https://cloudnative-pg.io/docs/current/declarative_database_management/)
 named `phanmovie_<namespace>_<release>_<hash>`, owned by the selected role. Long names
 are truncated before adding the hash. The reclaim policy is `retain`. Uninstalling
 removes the Database resource and keeps the data. Give each release its own database
 so its workers only claim its own tasks.
 
-On a connected install, Helm reads the password with `lookup` and builds a connection
-URL in the release's `<release>-db` Secret. The Server and Executor read the URL from
-its `url` key. Helm also generates an internal token and reuses it on upgrades.
-To manage that token separately, set `runtime.existingSecret` to a Secret containing
-`PHANMOVIE_INTERNAL_TOKEN` in the release namespace. Run a Helm upgrade after rotating
-the CNPG password to refresh the local Secret and roll the pool Pods.
+### Credentials and upgrades
 
-**Upgrading an existing deployment** — Back up the database and shared files first.
-If the tasks already live on CNPG, pin `database.fromSecret.database` to that database
-and select the matching cluster and role. Otherwise migrate the data to CNPG before
-switching over. Leaving this field empty selects the release-specific database.
-The chart does not copy old data. To keep the previous token during rollout, set
-`runtime.existingSecret` to the previous runtime Secret (typically `<release>-runtime`).
-Its old `PHANMOVIE_DATABASE_URL` key is ignored. Remove direct DSNs and previous
-database Secret overrides from your values. Supply the updated values file on upgrade.
+The Server and Executor both receive `PHANMOVIE_DATABASE_URL` and
+`PHANMOVIE_INTERNAL_TOKEN`. Helm generates a shared token and reuses it on connected
+upgrades. It stores the token in `<release>-db` alongside a managed URL or in
+`<release>-token` when using an external database Secret. To supply the token yourself,
+set `runtime.existingSecret` to a Secret containing `PHANMOVIE_INTERNAL_TOKEN`.
 
-## Install a single pool
+After rotating a password in `database.fromSecret`, run a Helm upgrade to refresh
+the local Secret and restart pool Pods. If you rotate credentials directly in an
+externally managed Secret, restart the pool Pods to reload their environment.
 
-From the helm-charts repository root, save the following as `../video.local.yaml`.
-Replace the Secret and claim names with those in your cluster. This example uses
-two GPUs with one text/image-to-video replica.
-
-```yaml
-database:
-  fromSecret:
-    namespace: middleware
-    cluster: cnpg
-    name: phanmovie-credentials
-    user: phanmovie
-sharedStorage:
-  existingClaim: video-output
-models:
-  existingClaim: video-models
-pools:
-  ti2vid_two_stages: {enabled: true, replicaCount: 1}
-  msr_two_stages: {enabled: false}
-  dfr_high_quality: {enabled: false}
-  dfr_msr: {enabled: false}
-```
-
-```bash
-helm lint --strict charts/phanmovie -f ../video.local.yaml
-helm template movie charts/phanmovie -n video -f ../video.local.yaml
-```
-
-**Offline rendering is a preview.** Plain `helm template` cannot read the source
-Secret and omits `movie-db`. The workloads still reference it. Applying the preview
-with `kubectl apply` leaves the pools unable to start. Use cluster-connected Helm
-for installation. Check your Kubernetes context before running these commands.
-
-```bash
-helm upgrade --install movie charts/phanmovie -n video --create-namespace -f ../video.local.yaml
-kubectl -n video get deployments,pods,svc
-kubectl -n video port-forward svc/movie-router 8080:8080
-```
-
-In another terminal, run `curl -fsS http://127.0.0.1:8080/readyz` and
-`curl -fsS http://127.0.0.1:8080/api/v3/contents/generations/config`.
-Once this chart version is published, add the repository with
-`helm repo add modelsphere https://modelsphere.github.io/helm-charts` and replace
-the local chart path with `modelsphere/phanmovie --version 0.1.0`.
+Back up the database and shared files before changing connection settings. Keep
+the same database to retain tasks. The chart does not copy data between databases.
+To reuse a previous runtime Secret with both values, set `database.existingSecret`
+and `runtime.existingSecret` to its name and `database.existingSecretKey` to
+`PHANMOVIE_DATABASE_URL`. Clear any higher-priority URL override.
 
 ## Configuration
 
@@ -196,7 +265,7 @@ Configure authentication and access control before exposing the service.
 
 The Server checks the schema on startup. A single process initializes missing
 tables under a transaction lock. The [cleanup worker](https://github.com/modelsphere/phanmovie/blob/main/app/cluster/cleanup.py)
-uses a session lock across pools. Keep the direct CNPG read-write connection for
+uses a session lock across pools. Use a direct PostgreSQL connection or a session pool for
 session affinity. Older cleanup workers can still run until the old Pods exit.
 
 Every five minutes the worker marks expired jobs in batches of up to 100, commits,

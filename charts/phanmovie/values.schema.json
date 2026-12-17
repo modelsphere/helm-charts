@@ -495,6 +495,22 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^(postgres(ql)?://[^\\s]+)?$"
+        },
+        "create": {
+          "type": "boolean"
+        },
+        "existingSecret": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)?$"
+        },
+        "existingSecretKey": {
+          "type": "string",
+          "pattern": "^[-A-Za-z0-9_.]+$"
+        },
         "fromSecret": {
           "type": "object",
           "additionalProperties": false,
@@ -502,7 +518,7 @@
             "namespace": {
               "type": "string",
               "maxLength": 63,
-              "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+              "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$"
             },
             "cluster": {
               "type": "string",
@@ -511,8 +527,7 @@
             },
             "name": {
               "type": "string",
-              "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$",
-              "minLength": 1
+              "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
             },
             "passwordKey": {
               "type": "string",
@@ -530,6 +545,13 @@
             "database": {
               "type": "string",
               "pattern": "^([a-zA-Z_][a-zA-Z0-9_-]{0,62})?$"
+            },
+            "host": {
+              "type": "string",
+              "pattern": "^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\\[[0-9a-fA-F:]+\\])?$"
+            },
+            "createDatabase": {
+              "type": "boolean"
             }
           },
           "required": [
@@ -539,6 +561,55 @@
             "passwordKey",
             "user",
             "port"
+          ]
+        },
+        "standalone": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "image": {
+              "$ref": "#/definitions/image"
+            },
+            "storageClass": {
+              "type": "string"
+            },
+            "size": {
+              "type": "string",
+              "minLength": 1
+            },
+            "nodeSelector": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "tolerations": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "limits": {
+                  "type": "object"
+                },
+                "requests": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "required": [
+            "enabled",
+            "image",
+            "size",
+            "resources"
           ]
         }
       },

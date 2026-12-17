@@ -1,5 +1,5 @@
 {{- $source := .Values.database.fromSecret }}
-{{- if and .Values.server.enabled (not $source.database) }}
+{{- if and .Values.server.enabled (eq (include "phanmovie.databaseSource" .) "fromSecret") (dig "createDatabase" true $source) (not $source.database) }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
