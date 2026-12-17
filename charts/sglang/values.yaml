@@ -595,7 +595,12 @@ hangWatcher:
     # sidecars return 404 and the chart falls back to pre-identity behavior
     # (IP-growth only) -- silent, no log. If you must run an older sidecar,
     # expect that failure mode not this protection.
-    tag: "0.1.27"
+    # >= 0.1.29 is required by goneSec below, and is the same silent failure as
+    # warmupSec: an older sidecar drops the unknown key and a long outage keeps
+    # latching /healthz 503, killing each replacement engine as its port opens.
+    # 0.1.29 also carries 0.1.28's fix for the linux/arm64 image, which until then
+    # held an amd64 binary and could not start on arm64 nodes.
+    tag: "0.1.29"
   port: 9090                 # /healthz port (just needs to differ from service.port)
   # Thresholds -> ConfigMap the sidecar hot-reloads (helm upgrade retunes, no pod restart).
   config:
