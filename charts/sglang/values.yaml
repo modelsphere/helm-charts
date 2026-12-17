@@ -656,6 +656,13 @@ hangWatcher:
     # verdict and nothing could ever reach /healthz -- rejected at render time
     # rather than silently raised. Detection is unaffected: a liveness kill
     # lands ~10s after the hang verdict, far inside this window.
+    #
+    # One upgrade consequence: a release with stallSec >= 1800 that never sets
+    # goneSec rendered before this key existed and now fails to render, because
+    # the default no longer sits above stallSec. That is the guard doing its job
+    # -- the sidecar would quietly raise gone_sec to 2*stallSec -- but it fails
+    # at upgrade time, not at install time, so set goneSec explicitly for such a
+    # release. Nothing deployed today is affected: every live config is 30 or 60.
     # Needs hang-watcher >= 0.1.29.
     goneSec: 1800
     # Once token_progress has frozen past stallSec, probe the engine: 2xx = alive,
