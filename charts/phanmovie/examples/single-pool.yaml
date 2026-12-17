@@ -9,10 +9,6 @@ pools:
 sharedStorage:
   size: 50Gi
 
-router:
-  resources:
-    limits: {memory: 1Gi}
-
 runtime:
   referenceWorkflow: msr_two_stages
   extraEnv:

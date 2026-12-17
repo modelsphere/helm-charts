@@ -47,6 +47,7 @@ def test_each_workflow_routes_to_a_ready_deployment_and_pairs_by_pod_ip():
     router_pod = docs["Deployment", "movie-router"]["spec"]["template"]["spec"]
     version = yaml.safe_load((CHART / "Chart.yaml").read_text())["appVersion"]
     assert router_pod["containers"][0]["image"] == f"4pdosc/phanmovie-router:{version}"
+    assert router_pod["containers"][0]["resources"]["limits"]["memory"] == "1Gi"
     assert "priorityClassName" not in router_pod
     routes = route_map(docs)
     assert routes.keys() == WORKFLOWS
