@@ -83,8 +83,10 @@ database:
     name: cnpg-rw
     # Host to connect to. Empty: <name>.<namespace>.svc.cluster.local. Set it to the
     # cluster's Pooler (e.g. cnpg-pooler-rw.middleware.svc.cluster.local) to go
-    # through PgBouncer. Switching between the cluster's Services keeps the
-    # release on the database it already runs on.
+    # through PgBouncer. Switching between this cluster's Services (<cluster>-rw,
+    # -ro, -r, <cluster>-pooler-*) keeps the release on the database it already
+    # runs on; pointing it at a different PostgreSQL gives the release its own
+    # database there, so copy the data over first if it should keep the old one.
     host: ""
     passwordKey: password
     user: h3

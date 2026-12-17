@@ -87,20 +87,29 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
 {{/*
-  The database named in this release's own DSN Secret (database.create), when
-  that DSN points at the same PostgreSQL cluster; empty otherwise, and always
-  empty in a plain render (lookup needs a live cluster).
+  Hosts that are this cluster's: the default <name>.<namespace> host, and its
+  CloudNativePG Services <cluster>-{rw,ro,r} plus a Pooler <cluster>-pooler-*.
+  The suffixes are listed rather than matching <cluster>-* so that a different
+  cluster whose name starts with this one (cnpg-archive next to cnpg) is not
+  taken for it. A Pooler under some other name is simply not recognised: the
+  release then gets its own database, as it did before.
+*/}}
+{{- define "minimax-h3.clusterHostPattern" -}}
+{{- $f := .Values.database.fromSecret -}}
+{{- printf "^%s-(rw|ro|r|pooler-[a-z0-9-]+)\\.%s\\.svc\\.cluster\\.local$" (regexQuoteMeta $f.cluster) (regexQuoteMeta $f.namespace) -}}
+{{- end -}}
 
-  "Same cluster" is any of these hosts, so that changing fromSecret.host between
-  the cluster's Services (cnpg-rw <-> cnpg-pooler-rw) keeps the release on its
-  database instead of moving it to a new, empty one:
-  - fromSecret.host, when set;
-  - <name>.<namespace>.svc.cluster.local, the default host;
-  - a Service of fromSecret.cluster in fromSecret.namespace, i.e. a host
-    <cluster>-<anything>.<namespace>.svc.cluster.local (CloudNativePG names
-    its Services <cluster>-rw/-ro/-r, and a Pooler is conventionally
-    <cluster>-pooler-rw).
-  A DSN on any other host (another PostgreSQL) is not carried over.
+{{/*
+  The database named in this release's own DSN Secret (database.create), when
+  that DSN and the DSN now being rendered are on the same PostgreSQL; empty
+  otherwise, and always empty in a plain render (lookup needs a live cluster).
+
+  Carried over when the old host and the new one are the same, or when BOTH are
+  this cluster's (see clusterHostPattern). Both sides matter: switching between
+  cnpg-rw and the Pooler must keep the release on its database, while moving it
+  to a different PostgreSQL must not take the old database name along -- that
+  name means nothing there, and the release would silently use a foreign
+  database or fail. Moving away gives the release its own database, as before.
 */}}
 {{- define "minimax-h3.priorDatabaseName" -}}
 {{- $f := .Values.database.fromSecret -}}
@@ -110,8 +119,11 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- $u := urlParse (index $sec.data "url" | b64dec) -}}
 {{- $prior := regexReplaceAll ":[0-9]+$" $u.host "" -}}
 {{- $default := printf "%s.%s.svc.cluster.local" $f.name $f.namespace -}}
-{{- $sameCluster := and $f.cluster (regexMatch (printf "^%s-[a-z0-9-]+\\.%s\\.svc\\.cluster\\.local$" (regexQuoteMeta $f.cluster) (regexQuoteMeta $f.namespace)) $prior) -}}
-{{- if or (and $f.host (eq $prior $f.host)) (eq $prior $default) $sameCluster -}}
+{{- $target := $f.host | default $default -}}
+{{- $re := include "minimax-h3.clusterHostPattern" . -}}
+{{- $priorHere := or (eq $prior $default) (and $f.cluster (regexMatch $re $prior)) -}}
+{{- $targetHere := or (eq $target $default) (and $f.cluster (regexMatch $re $target)) -}}
+{{- if or (eq $prior $target) (and $priorHere $targetHere) -}}
 {{- trimPrefix "/" $u.path -}}
 {{- end -}}
 {{- end -}}
