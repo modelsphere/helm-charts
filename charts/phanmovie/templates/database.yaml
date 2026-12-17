@@ -1,0 +1,16 @@
+{{- $source := .Values.database.fromSecret }}
+{{- if and .Values.server.enabled (not $source.database) }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ include "phanmovie.databaseName" . | replace "_" "-" }}
+  namespace: {{ $source.namespace }}
+  labels: {{- include "phanmovie.labels" . | nindent 4 }}
+spec:
+  cluster:
+    name: {{ $source.cluster }}
+  name: {{ include "phanmovie.databaseName" . }}
+  owner: {{ $source.user | quote }}
+  ensure: present
+  databaseReclaimPolicy: retain
+{{- end }}

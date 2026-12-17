@@ -1,0 +1,41 @@
+suite: Phanmovie component images
+release:
+  name: movie
+chart:
+  appVersion: "1.2.3"
+tests:
+  - it: an empty router tag follows appVersion
+    templates: [templates/router-deployment.yaml]
+    documentSelector:
+      path: kind
+      value: Deployment
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "4pdosc/phanmovie-router:1.2.3"}
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: IfNotPresent}
+
+  - it: overriding the executor tag and pull policy keeps the server defaults
+    templates: [templates/server-deployment.yaml]
+    documentSelector:
+      path: kind
+      value: Deployment
+      matchMany: true
+    set:
+      executor.image.repository: registry.example.org:5000/video/worker
+      executor.image.tag: gpu-2
+      executor.image.pullPolicy: Never
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "4pdosc/phanmovie-server:1.2.3"}
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: IfNotPresent}
+      - equal: {path: "spec.template.spec.containers[1].image", value: "registry.example.org:5000/video/worker:gpu-2"}
+      - equal: {path: "spec.template.spec.containers[1].imagePullPolicy", value: Never}
+
+  - it: the access log collector uses the server image and pull policy
+    templates: [templates/access-log.yaml]
+    set:
+      accessLog.mode: collect
+      server.image.repository: registry.example.org/video/api
+      server.image.tag: api-2
+      server.image.pullPolicy: Always
+    asserts:
+      - equal: {path: "spec.template.spec.containers[0].image", value: "registry.example.org/video/api:api-2"}
+      - equal: {path: "spec.template.spec.containers[0].imagePullPolicy", value: Always}

@@ -1,0 +1,8 @@
+# Replace the gateway and public URL together.
+serviceId: phanmovie
+modelRoute:
+  enabled: true
+  nginx:
+    service: gateway/video-proxy
+    outputConfigMap: gateway/video-routes
+  url: https://video.example.org/phanmovie
