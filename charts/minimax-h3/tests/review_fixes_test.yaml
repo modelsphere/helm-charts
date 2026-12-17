@@ -123,6 +123,83 @@ tests:
       - matchRegex: {path: stringData.url, pattern: "/minimaxh3$"}
         template: templates/db-secret.yaml
 
+  # Switching fromSecret.host between the cluster's Services must not move the
+  # release to a new, empty database (its queued and finished tasks live in the old one).
+  - it: switching host from cnpg-rw to the Pooler keeps minimaxh3 and creates nothing
+    templates: [templates/database.yaml, templates/db-secret.yaml]
+    set:
+      database.fromSecret.host: cnpg-pooler-rw.middleware.svc.cluster.local
+    kubernetesProvider:
+      scheme:
+        "v1/Secret":
+          gvr: {version: v1, resource: secrets}
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: cnpg-rw, namespace: middleware}
+          data: {password: cEBzczp3L3JkIzEl}
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: h3-minimax-h3-db, namespace: video}
+          # base64 of "postgresql://h3:x@cnpg-rw.middleware.svc.cluster.local:5432/minimaxh3"
+          data: {url: cG9zdGdyZXNxbDovL2gzOnhAY25wZy1ydy5taWRkbGV3YXJlLnN2Yy5jbHVzdGVyLmxvY2FsOjU0MzIvbWluaW1heGgz}
+    asserts:
+      - hasDocuments: {count: 0}
+        template: templates/database.yaml
+      - equal:
+          path: stringData.url
+          value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@cnpg-pooler-rw.middleware.svc.cluster.local:5432/minimaxh3
+        template: templates/db-secret.yaml
+
+  - it: switching back from the Pooler to the default host keeps minimaxh3
+    templates: [templates/database.yaml, templates/db-secret.yaml]
+    kubernetesProvider:
+      scheme:
+        "v1/Secret":
+          gvr: {version: v1, resource: secrets}
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: cnpg-rw, namespace: middleware}
+          data: {password: cEBzczp3L3JkIzEl}
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: h3-minimax-h3-db, namespace: video}
+          # base64 of "postgresql://h3:x@cnpg-pooler-rw.middleware.svc.cluster.local:5432/minimaxh3"
+          data: {url: cG9zdGdyZXNxbDovL2gzOnhAY25wZy1wb29sZXItcncubWlkZGxld2FyZS5zdmMuY2x1c3Rlci5sb2NhbDo1NDMyL21pbmltYXhoMw==}
+    asserts:
+      - hasDocuments: {count: 0}
+        template: templates/database.yaml
+      - equal:
+          path: stringData.url
+          value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@cnpg-rw.middleware.svc.cluster.local:5432/minimaxh3
+        template: templates/db-secret.yaml
+
+  - it: a DSN on another PostgreSQL is not carried over; the release gets its own database
+    templates: [templates/database.yaml, templates/db-secret.yaml]
+    kubernetesProvider:
+      scheme:
+        "v1/Secret":
+          gvr: {version: v1, resource: secrets}
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: cnpg-rw, namespace: middleware}
+          data: {password: cEBzczp3L3JkIzEl}
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: h3-minimax-h3-db, namespace: video}
+          # base64 of "postgresql://h3:x@postgresql.middleware.svc.cluster.local:5432/minimaxh3"
+          data: {url: cG9zdGdyZXNxbDovL2gzOnhAcG9zdGdyZXNxbC5taWRkbGV3YXJlLnN2Yy5jbHVzdGVyLmxvY2FsOjU0MzIvbWluaW1heGgz}
+    asserts:
+      - equal: {path: spec.name, value: h3_video_h3_c3b29878}
+        template: templates/database.yaml
+      - matchRegex: {path: stringData.url, pattern: "@cnpg-rw\\.middleware\\.svc\\.cluster\\.local:5432/h3_video_h3_c3b29878$"}
+        template: templates/db-secret.yaml
+
   - it: a release already on its own database keeps rendering its Database
     templates: [templates/database.yaml]
     kubernetesProvider:

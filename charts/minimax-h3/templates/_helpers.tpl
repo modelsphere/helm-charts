@@ -88,8 +88,19 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 
 {{/*
   The database named in this release's own DSN Secret (database.create), when
-  that DSN points at the fromSecret host; empty otherwise, and always empty in a
-  plain render (lookup needs a live cluster).
+  that DSN points at the same PostgreSQL cluster; empty otherwise, and always
+  empty in a plain render (lookup needs a live cluster).
+
+  "Same cluster" is any of these hosts, so that changing fromSecret.host between
+  the cluster's Services (cnpg-rw <-> cnpg-pooler-rw) keeps the release on its
+  database instead of moving it to a new, empty one:
+  - fromSecret.host, when set;
+  - <name>.<namespace>.svc.cluster.local, the default host;
+  - a Service of fromSecret.cluster in fromSecret.namespace, i.e. a host
+    <cluster>-<anything>.<namespace>.svc.cluster.local (CloudNativePG names
+    its Services <cluster>-rw/-ro/-r, and a Pooler is conventionally
+    <cluster>-pooler-rw).
+  A DSN on any other host (another PostgreSQL) is not carried over.
 */}}
 {{- define "minimax-h3.priorDatabaseName" -}}
 {{- $f := .Values.database.fromSecret -}}
@@ -97,8 +108,10 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- $sec := lookup "v1" "Secret" .Release.Namespace (include "minimax-h3.dbSecretName" .) -}}
 {{- if and $sec $sec.data (hasKey $sec.data "url") -}}
 {{- $u := urlParse (index $sec.data "url" | b64dec) -}}
-{{- $host := $f.host | default (printf "%s.%s.svc.cluster.local" $f.name $f.namespace) -}}
-{{- if eq (regexReplaceAll ":[0-9]+$" $u.host "") $host -}}
+{{- $prior := regexReplaceAll ":[0-9]+$" $u.host "" -}}
+{{- $default := printf "%s.%s.svc.cluster.local" $f.name $f.namespace -}}
+{{- $sameCluster := and $f.cluster (regexMatch (printf "^%s-[a-z0-9-]+\\.%s\\.svc\\.cluster\\.local$" (regexQuoteMeta $f.cluster) (regexQuoteMeta $f.namespace)) $prior) -}}
+{{- if or (and $f.host (eq $prior $f.host)) (eq $prior $default) $sameCluster -}}
 {{- trimPrefix "/" $u.path -}}
 {{- end -}}
 {{- end -}}

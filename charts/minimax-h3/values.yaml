@@ -81,7 +81,10 @@ database:
   fromSecret:
     namespace: middleware
     name: cnpg-rw
-    # Host to connect to. Empty: <name>.<namespace>.svc.cluster.local.
+    # Host to connect to. Empty: <name>.<namespace>.svc.cluster.local. Set it to the
+    # cluster's Pooler (e.g. cnpg-pooler-rw.middleware.svc.cluster.local) to go
+    # through PgBouncer. Switching between the cluster's Services keeps the
+    # release on the database it already runs on.
     host: ""
     passwordKey: password
     user: h3
