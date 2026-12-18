@@ -1,7 +1,7 @@
 apiVersion: v1
 group: modelsphere.dev
 name: inference-fleets
-version: 0.3.4
+version: 0.3.5
 displayName: 模型服务
 description: 查看 ModelFleet 并按硬件创建模型服务
 consumes:
