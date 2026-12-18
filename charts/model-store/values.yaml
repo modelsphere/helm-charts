@@ -18,7 +18,13 @@ agent:
     repository: 4pdosc/model-store-agent
     tag: ""            # defaults to .Chart.AppVersion
     pullPolicy: IfNotPresent
-  # Restrict to GPU/model nodes via nodeSelector or tolerations for your cluster.
+  # Exclude pure control-plane nodes from running model-store-agent when
+  # agent.affinity is not explicitly set. Single-node all-in-one GPU/NPU
+  # control-plane nodes carrying hardware labels remain eligible automatically.
+  excludeControlPlane: true
+  # Restrict to GPU/model nodes via nodeSelector, tolerations, or affinity for your cluster.
+  # Users can customize tolerations (e.g. for GPU NoSchedule taints) without accidentally
+  # scheduling onto pure control-plane nodes while excludeControlPlane is true.
   nodeSelector: {}
   tolerations: []
   affinity: {}
@@ -59,8 +65,14 @@ config:
     - /data/model
   hostRootPath: ""
   labelPrefix: model.modelsphere.dev
+  # Controls when verified models publish the ready Node label:
+  # "ready" (default) publishes ready labels for all complete models unless deleting or evicted;
+  # "on-demand" requires an active NodeModel.spec.demands entry.
+  labelPublishPolicy: ready
   scanInterval: 60s
   debounceInterval: 3s
+  # Defaults to <org>/<name> layout (depth 2). Set minDepth: 1 if flat /<name> dirs should also be scanned.
+  minDepth: 2
   maxDepth: 2
   defaultCatalogScheme: ms
   catalogs:

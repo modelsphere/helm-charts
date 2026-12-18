@@ -29,9 +29,39 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with .Values.agent.affinity }}
+      {{- if .Values.agent.affinity }}
       affinity:
-        {{- toYaml . | nindent 8 }}
+        {{- toYaml .Values.agent.affinity | nindent 8 }}
+      {{- else if .Values.agent.excludeControlPlane }}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: DoesNotExist
+                  - key: node-role.kubernetes.io/master
+                    operator: DoesNotExist
+              - matchExpressions:
+                  - key: nvidia.com/gpu.present
+                    operator: In
+                    values:
+                      - "true"
+              - matchExpressions:
+                  - key: nvidia.com/gpu.product
+                    operator: Exists
+              - matchExpressions:
+                  - key: accelerator/huawei-ascend910
+                    operator: Exists
+              - matchExpressions:
+                  - key: volcano.sh/npu-name
+                    operator: Exists
+              - matchExpressions:
+                  - key: amd.com/gpu.device-id
+                    operator: Exists
+              - matchExpressions:
+                  - key: cambricon.com/mlu.product
+                    operator: Exists
       {{- end }}
       containers:
         - name: agent

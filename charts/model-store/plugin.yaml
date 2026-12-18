@@ -1,7 +1,7 @@
 apiVersion: v1
 group: modelsphere.dev
 name: model-files
-version: 0.3.0
+version: 0.3.1
 displayName: 模型文件
 description: 管理各节点本地模型权重文件，支持目录发现、节点打标与按需下载
 frontend:
