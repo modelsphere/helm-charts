@@ -92,14 +92,21 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
   CloudNativePG cluster. Derived rather than written out in values.yaml so that overriding
   fromSecret.namespace or fromSecret.cluster moves the host with them -- a host left pointing at
   another namespace's Pooler would read the password and create the Database in one cluster while
-  connecting to a different one. Without a cluster name there is no Pooler to name, so it falls
-  back to the Service that fromSecret.name is named after.
+  connecting to a different one.
+
+  The Pooler is only named when it is actually there. A cluster installed before the installer
+  applied one would otherwise be sent, by a plain `helm upgrade` that changed no values, to a
+  name that does not resolve. Both fallbacks are addresses that work: the primary's Service,
+  which fromSecret.name is named after. The same applies when `lookup` returns nothing because
+  there is no cluster to ask -- a plain `helm template`, or a `helm diff` without
+  --dry-run=server -- so a render off-cluster shows the direct host; pass database.url there,
+  as the rest of this chart's lookups already require.
 */}}
 {{- define "minimax-h3.databaseHost" -}}
 {{- $f := .Values.database.fromSecret -}}
 {{- if $f.host -}}
 {{- $f.host -}}
-{{- else if $f.cluster -}}
+{{- else if and $f.cluster (lookup "v1" "Service" $f.namespace (printf "%s-pooler-rw" $f.cluster)) -}}
 {{- printf "%s-pooler-rw.%s.svc.cluster.local" $f.cluster $f.namespace -}}
 {{- else -}}
 {{- printf "%s.%s.svc.cluster.local" $f.name $f.namespace -}}

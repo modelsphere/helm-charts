@@ -16,3 +16,12 @@ ref2va:  {{ include "minimax-h3.poolUrls" (dict "root" . "pool" "ref2va") | defa
     -d '{"model":"MiniMax-H3","content":[{"type":"text","text":"一只水獭在河边缓慢行走"}],"resolution":"768P","duration":6,"ratio":"16:9"}'
 
 Dashboard: http://<router>:{{ .Values.router.service.port }}/dashboard
+
+{{- if and (not .Values.database.url) (not .Values.database.existingSecret) (not .Values.database.fromSecret.host) }}
+
+数据库:  {{ include "minimax-h3.databaseHost" . }}:{{ .Values.database.fromSecret.port }}/{{ include "minimax-h3.databaseName" . }}
+{{-   if not (lookup "v1" "Service" .Values.database.fromSecret.namespace (printf "%s-pooler-rw" .Values.database.fromSecret.cluster)) }}
+         (0.3.4 起默认走集群的 PgBouncer Pooler;此集群没有 {{ .Values.database.fromSecret.cluster }}-pooler-rw,
+          已回落到主库的 Service。要用 Pooler 先在 CloudNativePG 侧安装它。)
+{{-   end }}
+{{- end }}

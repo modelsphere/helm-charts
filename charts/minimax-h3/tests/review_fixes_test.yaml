@@ -17,7 +17,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -107,7 +113,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -134,7 +146,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -161,7 +179,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -240,7 +264,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -265,7 +295,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -292,7 +328,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -315,7 +357,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -337,7 +385,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -374,7 +428,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: other-pooler-rw, namespace: pg}
         - apiVersion: v1
           kind: Secret
           metadata: {name: other-rw, namespace: pg}
@@ -400,7 +460,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -413,6 +479,52 @@ tests:
     asserts:
       - hasDocuments: {count: 0}
 
+  # A cluster installed before the installer applied a Pooler: a plain upgrade must keep
+  # reaching the database, not be sent to a name that does not resolve.
+  - it: without a Pooler Service the default host is the primary's
+    templates: [templates/db-secret.yaml]
+    kubernetesProvider:
+      scheme:
+        "v1/Secret":
+          gvr: {version: v1, resource: secrets}
+          namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: cnpg-rw, namespace: middleware}
+          data: {password: cEBzczp3L3JkIzEl}
+    asserts:
+      - matchRegex: {path: stringData.url, pattern: "@cnpg-rw\\.middleware\\.svc\\.cluster\\.local:5432/"}
+
+  - it: and a release already on a database keeps it when the host falls back
+    templates: [templates/database.yaml, templates/db-secret.yaml]
+    kubernetesProvider:
+      scheme:
+        "v1/Secret":
+          gvr: {version: v1, resource: secrets}
+          namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: cnpg-rw, namespace: middleware}
+          data: {password: cEBzczp3L3JkIzEl}
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: h3-minimax-h3-db, namespace: video}
+          # base64 of "postgresql://h3:x@cnpg-rw.middleware.svc.cluster.local:5432/minimaxh3"
+          data: {url: cG9zdGdyZXNxbDovL2gzOnhAY25wZy1ydy5taWRkbGV3YXJlLnN2Yy5jbHVzdGVyLmxvY2FsOjU0MzIvbWluaW1heGgz}
+    asserts:
+      - hasDocuments: {count: 0}
+        template: templates/database.yaml
+      - matchRegex: {path: stringData.url, pattern: "@cnpg-rw\\.middleware\\.svc\\.cluster\\.local:5432/minimaxh3$"}
+        template: templates/db-secret.yaml
+
   - it: a release already on its own database keeps rendering its Database
     templates: [templates/database.yaml]
     kubernetesProvider:
@@ -420,7 +532,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
@@ -441,7 +559,13 @@ tests:
         "v1/Secret":
           gvr: {version: v1, resource: secrets}
           namespaced: true
+        "v1/Service":
+          gvr: {version: v1, resource: services}
+          namespaced: true
       objects:
+        - apiVersion: v1
+          kind: Service
+          metadata: {name: cnpg-pooler-rw, namespace: middleware}
         - apiVersion: v1
           kind: Secret
           metadata: {name: cnpg-rw, namespace: middleware}
