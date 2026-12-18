@@ -39,7 +39,7 @@ tests:
     asserts:
       - equal:
           path: stringData.url
-          value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@cnpg-rw.middleware.svc.cluster.local:5432/h3_video_h3_c3b29878
+          value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@cnpg-pooler-rw.middleware.svc.cluster.local:5432/h3_video_h3_c3b29878
 
   - it: the per-release name is lowercased, made [a-z0-9_] and kept within 63
     templates: [templates/database.yaml]
@@ -231,8 +231,10 @@ tests:
       - hasDocuments: {count: 1}
       - equal: {path: spec.name, value: h3_video_h3_c3b29878}
 
-  - it: switching back from the Pooler to the default host keeps minimaxh3
+  - it: switching from the Pooler to the primary's Service keeps minimaxh3
     templates: [templates/database.yaml, templates/db-secret.yaml]
+    set:
+      database.fromSecret.host: cnpg-rw.middleware.svc.cluster.local
     kubernetesProvider:
       scheme:
         "v1/Secret":
@@ -276,7 +278,7 @@ tests:
     asserts:
       - equal: {path: spec.name, value: h3_video_h3_c3b29878}
         template: templates/database.yaml
-      - matchRegex: {path: stringData.url, pattern: "@cnpg-rw\\.middleware\\.svc\\.cluster\\.local:5432/h3_video_h3_c3b29878$"}
+      - matchRegex: {path: stringData.url, pattern: "@cnpg-pooler-rw\\.middleware\\.svc\\.cluster\\.local:5432/h3_video_h3_c3b29878$"}
         template: templates/db-secret.yaml
 
   # Moving to a different PostgreSQL must NOT take the old database name along:
@@ -350,6 +352,14 @@ tests:
         template: templates/database.yaml
       - matchRegex: {path: stringData.url, pattern: "@db\\.example\\.com:5432/minimaxh3$"}
         template: templates/db-secret.yaml
+
+  # The default host is the Pooler, which the modelsphere installer applies with the
+  # CloudNativePG cluster. A cluster without one has to set the primary's Service here.
+  - it: the default host is the cluster's Pooler
+    templates: [templates/db-secret.yaml]
+    kubernetesProvider: *cnpgSecret
+    asserts:
+      - matchRegex: {path: stringData.url, pattern: "@cnpg-pooler-rw\\.middleware\\.svc\\.cluster\\.local:5432/"}
 
   - it: a release already on its own database keeps rendering its Database
     templates: [templates/database.yaml]

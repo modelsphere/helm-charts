@@ -81,25 +81,40 @@ database:
   fromSecret:
     namespace: middleware
     name: cnpg-rw
-    # Host to connect to. Empty: <name>.<namespace>.svc.cluster.local. Set it to the
-    # cluster's Pooler (e.g. cnpg-pooler-rw.middleware.svc.cluster.local) to go
-    # through PgBouncer. Switching between this cluster's Services (<cluster>-rw,
-    # -ro, -r, <cluster>-pooler-*) keeps the release on the database it already
-    # runs on; pointing it at a different PostgreSQL gives the release its own
-    # database there, so copy the data over first if it should keep the old one.
-    # Any spelling in-cluster DNS resolves to the same Service counts as the
-    # same host: with .svc, with .svc.cluster.local, or with neither.
+    # Host to connect to: the cluster's PgBouncer Pooler, which the modelsphere
+    # installer applies as part of the CloudNativePG install. Set it to
+    # <cluster>-rw.<namespace>.svc.cluster.local to connect to the primary
+    # directly instead -- which is what a cluster without a Pooler needs, and
+    # what a workload that needs a session of its own needs (plain SET, session
+    # advisory locks, LISTEN/NOTIFY, temporary tables: PgBouncer runs in
+    # transaction mode). Empty falls back to <name>.<namespace>.svc.cluster.local.
+    #
+    # Switching between this cluster's Services (<cluster>-rw, -ro, -r,
+    # <cluster>-pooler-*) keeps the release on the database it already runs on;
+    # pointing it at a different PostgreSQL gives the release its own database
+    # there, so copy the data over first if it should keep the old one. Any
+    # spelling in-cluster DNS resolves to the same Service counts as the same
+    # host: with .svc, with .svc.cluster.local, or with neither.
+    #
     # -ro and -r are read-only Services. The H3 workers write, so they are
-    # listed here only as the same database, not as hosts to point at.
-    host: ""
+    # listed above only as the same database, not as hosts to point at.
+    host: cnpg-pooler-rw.middleware.svc.cluster.local
     passwordKey: password
     user: h3
-    # Empty: the database the release already runs on, else h3_<namespace>_<release>_<hash>,
-    # created by the Database below.
+    # Which database on that host. **Leave it empty unless this release is meant
+    # to share a database with another one.** Empty is not "unset": it is the
+    # database this release already runs on, or, for a first install,
+    # h3_<namespace>_<release>_<hash> -- created by the Database below, owned by
+    # user, and needing nothing set here.
+    #
+    # Naming one (the shared minimaxh3, say) uses it as it is and creates
+    # nothing, so it must exist. Two releases on one database run each other's
+    # tasks: a worker claims any queued task of its capability, whichever release
+    # queued it. That is why this is per release by default.
     database: ""
     port: 5432
-    # Render the CloudNativePG Database for the per-release name. Off: the
-    # database must already exist.
+    # Render the CloudNativePG Database for the per-release name above. Off: the
+    # database must already exist. Ignored when database names one.
     createDatabase: true
     # The CloudNativePG Cluster (in fromSecret.namespace) the Database is created on.
     cluster: cnpg
