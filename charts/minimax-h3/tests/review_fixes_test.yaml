@@ -361,6 +361,58 @@ tests:
     asserts:
       - matchRegex: {path: stringData.url, pattern: "@cnpg-pooler-rw\\.middleware\\.svc\\.cluster\\.local:5432/"}
 
+  # The default host is derived, so a release on a second CloudNativePG cluster, or in another
+  # namespace, reaches ITS Pooler rather than the one named in these defaults.
+  - it: overriding cluster and namespace moves the default host with them
+    templates: [templates/db-secret.yaml]
+    set:
+      database.fromSecret.namespace: pg
+      database.fromSecret.name: other-rw
+      database.fromSecret.cluster: other
+    kubernetesProvider:
+      scheme:
+        "v1/Secret":
+          gvr: {version: v1, resource: secrets}
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: other-rw, namespace: pg}
+          data: {password: cEBzczp3L3JkIzEl}
+    asserts:
+      - matchRegex: {path: stringData.url, pattern: "@other-pooler-rw\\.pg\\.svc\\.cluster\\.local:5432/"}
+
+  - it: without a cluster name the default host falls back to the named Service
+    templates: [templates/db-secret.yaml]
+    set:
+      database.fromSecret.cluster: ""
+      database.fromSecret.createDatabase: false
+    kubernetesProvider: *cnpgSecret
+    asserts:
+      - matchRegex: {path: stringData.url, pattern: "@cnpg-rw\\.middleware\\.svc\\.cluster\\.local:5432/"}
+
+  - it: an external host differing only in case or a trailing dot is the same host
+    templates: [templates/database.yaml]
+    set:
+      database.fromSecret.host: DB.Example.com
+    kubernetesProvider:
+      scheme:
+        "v1/Secret":
+          gvr: {version: v1, resource: secrets}
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: cnpg-rw, namespace: middleware}
+          data: {password: cEBzczp3L3JkIzEl}
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: h3-minimax-h3-db, namespace: video}
+          # base64 of "postgresql://h3:x@db.example.com.:5432/minimaxh3"
+          data: {url: cG9zdGdyZXNxbDovL2gzOnhAZGIuZXhhbXBsZS5jb20uOjU0MzIvbWluaW1heGgz}
+    asserts:
+      - hasDocuments: {count: 0}
+
   - it: a release already on its own database keeps rendering its Database
     templates: [templates/database.yaml]
     kubernetesProvider:

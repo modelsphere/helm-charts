@@ -81,13 +81,21 @@ database:
   fromSecret:
     namespace: middleware
     name: cnpg-rw
-    # Host to connect to: the cluster's PgBouncer Pooler, which the modelsphere
-    # installer applies as part of the CloudNativePG install. Set it to
-    # <cluster>-rw.<namespace>.svc.cluster.local to connect to the primary
-    # directly instead -- which is what a cluster without a Pooler needs, and
-    # what a workload that needs a session of its own needs (plain SET, session
-    # advisory locks, LISTEN/NOTIFY, temporary tables: PgBouncer runs in
-    # transaction mode). Empty falls back to <name>.<namespace>.svc.cluster.local.
+    # Host to connect to. Empty resolves to the cluster's PgBouncer Pooler,
+    # <cluster>-pooler-rw.<namespace>.svc.cluster.local -- with the values above,
+    # cnpg-pooler-rw.middleware.svc.cluster.local. The modelsphere installer applies
+    # that Pooler with the CloudNativePG cluster. It is derived rather than written
+    # out here so that overriding namespace or cluster moves the host with them.
+    #
+    # Set it to <cluster>-rw.<namespace>.svc.cluster.local to reach the primary
+    # directly. Two cases need that:
+    #   * a CloudNativePG install older than the one that added the Pooler, where
+    #     `make pooler` was never run -- otherwise an upgrade points the DSN at a
+    #     Service that does not exist and the workers lose the database;
+    #   * a workload that needs a session of its own: plain SET, session advisory
+    #     locks, LISTEN/NOTIFY, temporary tables. PgBouncer runs in transaction
+    #     mode. (H3 itself needs none of these: it claims tasks with FOR UPDATE
+    #     SKIP LOCKED and takes only transaction-scoped advisory locks.)
     #
     # Switching between this cluster's Services (<cluster>-rw, -ro, -r,
     # <cluster>-pooler-*) keeps the release on the database it already runs on;
@@ -98,7 +106,7 @@ database:
     #
     # -ro and -r are read-only Services. The H3 workers write, so they are
     # listed above only as the same database, not as hosts to point at.
-    host: cnpg-pooler-rw.middleware.svc.cluster.local
+    host: ""
     passwordKey: password
     user: h3
     # Which database on that host. **Leave it empty unless this release is meant
