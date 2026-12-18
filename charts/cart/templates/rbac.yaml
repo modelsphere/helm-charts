@@ -30,6 +30,7 @@ roleRef:
   name: {{ include "cart.fullname" . }}-ha
 {{- end }}
 {{- if and .Values.reload.enabled .Values.reload.k8sWatch.enabled }}
+---
 # The reload sidecar in k8s-watch mode reads the config ConfigMap straight from
 # the API server. Read-only and namespaced: get/list/watch on configmaps, and
 # nothing else -- the sidecar never writes to the cluster.

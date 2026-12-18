@@ -5,7 +5,7 @@
        reload sidecar and the volumes list, and a variable defined inside one of
        those blocks would not be visible in the others. */}}
 {{- $sec := .Values.existingSecret | default (ternary (include "openresty.fullname" .) "" .Values.secret.create) }}
-{{- if and .Values.reload.k8sWatch.enabled $sec }}
+{{- if and .Values.reload.enabled .Values.reload.k8sWatch.enabled $sec }}
 {{- /* The k8s-watch mode watches ConfigMaps only; the API-key Secret needs the
        fsnotify mode's second --watch path to keep rotating without a restart. */}}
 {{- fail "reload.k8sWatch.enabled cannot be combined with existingSecret/secret.create: API-key rotation needs the fsnotify watch mode (leave reload.k8sWatch.enabled false)" }}
@@ -50,7 +50,7 @@ spec:
       {{- if .Values.reload.enabled }}
       shareProcessNamespace: true   # lets the reload sidecar send SIGHUP to the nginx master
       {{- end }}
-      {{- if .Values.reload.k8sWatch.enabled }}
+      {{- if and .Values.reload.enabled .Values.reload.k8sWatch.enabled }}
       initContainers:
         # Pre-populates the shared emptyDir from the routes ConfigMap before
         # nginx starts: with no routes file the dispatcher has nothing to
@@ -191,7 +191,7 @@ spec:
         {{- end }}
       volumes:
         - name: routes
-          {{- if .Values.reload.k8sWatch.enabled }}
+          {{- if and .Values.reload.enabled .Values.reload.k8sWatch.enabled }}
           # Shared scratch volume: the seed initContainer and the reload sidecar
           # write the routes ConfigMap keys here, nginx reads them as before.
           # Swapped in for the configMap projection so the sidecar no longer
