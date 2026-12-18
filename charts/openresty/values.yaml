@@ -72,6 +72,20 @@ reload:
   enabled: true
   image: 4pdosc/autoconfig-reload:0.4.3
   process: "nginx: master"
+  # Direct cluster-watch mode (autoconfig-reload with k8s-watch support, PR
+  # modelsphere/autoconfig#26): the sidecar watches the routes ConfigMap
+  # (configMapName above) through the API server instead of the
+  # kubelet-projected volume, so a route change reaches it in seconds instead
+  # of up to ~90s (the kubelet sync period) -- the gap behind rolling updates
+  # that sends traffic to routes that no longer exist. Off by default: the
+  # fsnotify mode needs no RBAC and works on any cluster. Turning this on adds
+  # a read-only Role (see rbac.yaml) and swaps the routes volume for a shared
+  # emptyDir that a seed initContainer populates before nginx starts. It does
+  # NOT cover the API-key Secret (this mode watches ConfigMaps only), so it
+  # cannot be combined with existingSecret/secret.create -- the chart refuses
+  # to render that combination. Requires reload.image with k8s-watch support.
+  k8sWatch:
+    enabled: false
 
 service:
   type: ClusterIP
