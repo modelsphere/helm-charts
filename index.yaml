@@ -742,6 +742,17 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/console-0.1.2/console-0.1.2.tgz
     version: 0.1.2
+  console-inference-fleets:
+  - apiVersion: v2
+    appVersion: 0.3.4
+    created: "2026-12-18T01:36:26.326629807Z"
+    description: ModelFleet Console plugin and fleetd backend
+    digest: 92d02cd92b24891566a0867abe5cbfee32d4d25c8dbabcee8a8c00b03f6a69e6
+    name: console-inference-fleets
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/console-inference-fleets-0.3.4/console-inference-fleets-0.3.4.tgz
+    version: 0.3.4
   continuation-gateway:
   - apiVersion: v2
     appVersion: 0.2.8
@@ -4284,4 +4295,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-12-17T09:37:15.673700619Z"
+generated: "2026-12-18T01:36:26.326936918Z"
