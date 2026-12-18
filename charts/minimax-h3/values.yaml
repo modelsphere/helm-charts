@@ -87,6 +87,10 @@ database:
     # -ro, -r, <cluster>-pooler-*) keeps the release on the database it already
     # runs on; pointing it at a different PostgreSQL gives the release its own
     # database there, so copy the data over first if it should keep the old one.
+    # Any spelling in-cluster DNS resolves to the same Service counts as the
+    # same host: with .svc, with .svc.cluster.local, or with neither.
+    # -ro and -r are read-only Services. The H3 workers write, so they are
+    # listed here only as the same database, not as hosts to point at.
     host: ""
     passwordKey: password
     user: h3

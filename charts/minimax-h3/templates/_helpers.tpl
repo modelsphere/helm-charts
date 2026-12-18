@@ -87,16 +87,30 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 
 {{/*
-  Hosts that are this cluster's: the default <name>.<namespace> host, and its
-  CloudNativePG Services <cluster>-{rw,ro,r} plus a Pooler <cluster>-pooler-*.
-  The suffixes are listed rather than matching <cluster>-* so that a different
-  cluster whose name starts with this one (cnpg-archive next to cnpg) is not
-  taken for it. A Pooler under some other name is simply not recognised: the
-  release then gets its own database, as it did before.
+  The default <name>.<namespace> host, in any spelling in-cluster DNS resolves
+  to that same Service: with .svc, with .svc.cluster.local, or with neither.
+*/}}
+{{- define "minimax-h3.defaultHostPattern" -}}
+{{- $f := .Values.database.fromSecret -}}
+{{- printf "^%s\\.%s(\\.svc(\\.cluster\\.local)?)?$" (regexQuoteMeta $f.name) (regexQuoteMeta $f.namespace) -}}
+{{- end -}}
+
+{{/*
+  This cluster's own Services: CloudNativePG's <cluster>-{rw,ro,r} and a Pooler
+  <cluster>-pooler-*. The suffixes are listed rather than matching <cluster>-*
+  so that a different cluster whose name starts with this one (cnpg-archive
+  next to cnpg) is not taken for it. A Pooler under some other name is simply
+  not recognised: the release then gets its own database, as it did before.
+
+  The DNS suffix is optional for the same reason as above. A host written
+  cnpg-pooler-rw.middleware is the very Service cnpg-pooler-rw.middleware
+  .svc.cluster.local names, and treating the short spelling as a different
+  PostgreSQL is what this whole helper exists to prevent: the release would
+  silently come up on a new, empty database.
 */}}
 {{- define "minimax-h3.clusterHostPattern" -}}
 {{- $f := .Values.database.fromSecret -}}
-{{- printf "^%s-(rw|ro|r|pooler-[a-z0-9-]+)\\.%s\\.svc\\.cluster\\.local$" (regexQuoteMeta $f.cluster) (regexQuoteMeta $f.namespace) -}}
+{{- printf "^%s-(rw|ro|r|pooler-[a-z0-9-]+)\\.%s(\\.svc(\\.cluster\\.local)?)?$" (regexQuoteMeta $f.cluster) (regexQuoteMeta $f.namespace) -}}
 {{- end -}}
 
 {{/*
@@ -121,8 +135,9 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- $default := printf "%s.%s.svc.cluster.local" $f.name $f.namespace -}}
 {{- $target := $f.host | default $default -}}
 {{- $re := include "minimax-h3.clusterHostPattern" . -}}
-{{- $priorHere := or (eq $prior $default) (and $f.cluster (regexMatch $re $prior)) -}}
-{{- $targetHere := or (eq $target $default) (and $f.cluster (regexMatch $re $target)) -}}
+{{- $defRe := include "minimax-h3.defaultHostPattern" . -}}
+{{- $priorHere := or (regexMatch $defRe $prior) (and $f.cluster (regexMatch $re $prior)) -}}
+{{- $targetHere := or (regexMatch $defRe $target) (and $f.cluster (regexMatch $re $target)) -}}
 {{- if or (eq $prior $target) (and $priorHere $targetHere) -}}
 {{- trimPrefix "/" $u.path -}}
 {{- end -}}

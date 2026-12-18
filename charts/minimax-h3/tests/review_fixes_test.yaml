@@ -152,6 +152,85 @@ tests:
           value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@cnpg-pooler-rw.middleware.svc.cluster.local:5432/minimaxh3
         template: templates/db-secret.yaml
 
+  - it: the Pooler written without the DNS suffix is the same host, so minimaxh3 is kept
+    templates: [templates/database.yaml, templates/db-secret.yaml]
+    set:
+      database.fromSecret.host: cnpg-pooler-rw.middleware
+    kubernetesProvider: &priorOnCnpgRw
+      scheme:
+        "v1/Secret":
+          gvr: {version: v1, resource: secrets}
+          namespaced: true
+      objects:
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: cnpg-rw, namespace: middleware}
+          data: {password: cEBzczp3L3JkIzEl}
+        - apiVersion: v1
+          kind: Secret
+          metadata: {name: h3-minimax-h3-db, namespace: video}
+          # base64 of "postgresql://h3:x@cnpg-rw.middleware.svc.cluster.local:5432/minimaxh3"
+          data: {url: cG9zdGdyZXNxbDovL2gzOnhAY25wZy1ydy5taWRkbGV3YXJlLnN2Yy5jbHVzdGVyLmxvY2FsOjU0MzIvbWluaW1heGgz}
+    asserts:
+      - hasDocuments: {count: 0}
+        template: templates/database.yaml
+      - equal:
+          path: stringData.url
+          value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@cnpg-pooler-rw.middleware:5432/minimaxh3
+        template: templates/db-secret.yaml
+
+  - it: the .svc spelling of the Pooler is the same host too
+    templates: [templates/database.yaml, templates/db-secret.yaml]
+    set:
+      database.fromSecret.host: cnpg-pooler-rw.middleware.svc
+    kubernetesProvider: *priorOnCnpgRw
+    asserts:
+      - hasDocuments: {count: 0}
+        template: templates/database.yaml
+      - equal:
+          path: stringData.url
+          value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@cnpg-pooler-rw.middleware.svc:5432/minimaxh3
+        template: templates/db-secret.yaml
+
+  - it: the default host written without the DNS suffix is the same host
+    templates: [templates/database.yaml, templates/db-secret.yaml]
+    set:
+      database.fromSecret.host: cnpg-rw.middleware
+    kubernetesProvider: *priorOnCnpgRw
+    asserts:
+      - hasDocuments: {count: 0}
+        template: templates/database.yaml
+      - equal:
+          path: stringData.url
+          value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@cnpg-rw.middleware:5432/minimaxh3
+        template: templates/db-secret.yaml
+
+  - it: a short host on a different PostgreSQL is still not carried over
+    templates: [templates/database.yaml, templates/db-secret.yaml]
+    set:
+      database.fromSecret.host: postgresql.middleware
+    kubernetesProvider: *priorOnCnpgRw
+    asserts:
+      - hasDocuments: {count: 1}
+        template: templates/database.yaml
+      - equal:
+          path: spec.name
+          value: h3_video_h3_c3b29878
+        template: templates/database.yaml
+      - equal:
+          path: stringData.url
+          value: postgresql://h3:p%40ss%3Aw%2Frd%231%25@postgresql.middleware:5432/h3_video_h3_c3b29878
+        template: templates/db-secret.yaml
+
+  - it: a short host on a prefix-colliding cluster is still not carried over
+    templates: [templates/database.yaml]
+    set:
+      database.fromSecret.host: cnpg-archive-rw.middleware
+    kubernetesProvider: *priorOnCnpgRw
+    asserts:
+      - hasDocuments: {count: 1}
+      - equal: {path: spec.name, value: h3_video_h3_c3b29878}
+
   - it: switching back from the Pooler to the default host keeps minimaxh3
     templates: [templates/database.yaml, templates/db-secret.yaml]
     kubernetesProvider:
