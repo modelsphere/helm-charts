@@ -671,6 +671,30 @@ entries:
     version: 0.1.0
   console:
   - apiVersion: v2
+    appVersion: 0.3.3
+    created: "2026-12-18T01:56:18.988741246Z"
+    dependencies:
+    - condition: swiss.enabled
+      name: swiss
+      repository: oci://ghcr.io/modelsphere/charts
+      version: 0.7.5
+    description: ModelSphere community portal — identity (users, roles, login) and
+      a federation gateway to Swiss and other backends.
+    digest: 3f6452d77559f1dc7d8c6dd4f2dbc7a1775811e139dd010980ad99ee98826d51
+    home: https://github.com/modelsphere/console
+    keywords:
+    - console
+    - llm
+    - inference
+    - portal
+    name: console
+    sources:
+    - https://github.com/modelsphere/console
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/console-0.3.3/console-0.3.3.tgz
+    version: 0.3.3
+  - apiVersion: v2
     appVersion: 0.2.2
     created: "2026-11-17T04:38:25.439942097Z"
     dependencies:
@@ -1557,6 +1581,17 @@ entries:
     - https://github.com/modelsphere/helm-charts/releases/download/minimax-h3-0.2.0/minimax-h3-0.2.0.tgz
     version: 0.2.0
   model-store:
+  - apiVersion: v2
+    appVersion: 0.3.1
+    created: "2026-12-18T01:56:19.180838707Z"
+    description: Unified ModelSphere Model Store chart (CRDs, node weight agent DaemonSet,
+      model-stored API, and Console 模型文件 plugin)
+    digest: cf0c92a7c4d64e2f618727c704c84eb0854707a86948e6bb9f9460d02a8fd46b
+    name: model-store
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/model-store-0.3.1/model-store-0.3.1.tgz
+    version: 0.3.1
   - apiVersion: v2
     appVersion: 0.3.0
     created: "2026-12-15T08:29:56.764052731Z"
@@ -4295,4 +4330,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-12-18T01:36:26.326936918Z"
+generated: "2026-12-18T01:56:19.181015216Z"
