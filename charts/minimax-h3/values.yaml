@@ -51,81 +51,30 @@ sharedStorage:
   size: 500Gi
 
 database:
-  # Empty: build the DSN from the PostgreSQL Secret in fromSecret (skipped when its name is
-  # empty); the render fails when neither yields one.
-  # helm template 不连集群、lookup 取不到,纯渲染时要显式给。
+  # The DSN. Empty: built from the password Secret in fromSecret below. Give one for
+  # plain `helm template`, where lookup returns nothing. See README "Database".
   url: ""
-  # true:本 chart 在自己 ns 建个只装 DSN 的 Secret(Secret 不能跨 ns 引用)
-  create: true
-  existingSecret: ""
+  create: true           # manage the DSN Secret in this namespace; false needs existingSecret
+  existingSecret: ""     # a Secret of your own holding a full PostgreSQL URL
   existingSecretKey: url
-  # Default: the shared CloudNativePG cluster the modelsphere installer creates
-  # (middleware/cnpg). Its bootstrap creates role h3 and keeps the password in
-  # Secret cnpg-rw, named after the read-write Service on purpose so one name
-  # serves as both. Set namespace or name to "" to turn the lookup off.
-  #
-  # lookup needs a live cluster: plain `helm template`, and helm-diff without
-  # --dry-run=server, see nothing -- give database.url or existingSecret there.
-  #
-  # Two releases must not share one database: workers claim any queued task of
-  # their capability, so they would run each other's tasks. So by default each
-  # release gets a database of its own on that cluster: database empty names it
-  # h3_<namespace>_<release>_<hash> (hash of <namespace>/<release>), unless the
-  # release's own DSN Secret already names a database on this host (an upgrade
-  # from 0.2, whose default was minimaxh3), which it keeps and creates nothing for;
-  # and createDatabase renders a CloudNativePG Database
-  # in fromSecret.namespace that creates it, owned by user. Its reclaim policy is
-  # retain: uninstalling the release removes the Database object and keeps the
-  # data. Naming a database (such as the bootstrap's minimaxh3) uses that one
-  # as it is and creates nothing; the operator then answers for sharing it.
   fromSecret:
+    # Where the password is. namespace is also where the Database object goes.
     namespace: middleware
     name: cnpg-rw
-    # Host to connect to. Empty resolves to the cluster's PgBouncer Pooler,
-    # <cluster>-pooler-rw.<namespace>.svc.cluster.local -- with the values above,
-    # cnpg-pooler-rw.middleware.svc.cluster.local. The modelsphere installer applies
-    # that Pooler with the CloudNativePG cluster. It is derived rather than written
-    # out here so that overriding namespace or cluster moves the host with them.
-    #
-    # Set it to <cluster>-rw.<namespace>.svc.cluster.local to reach the primary
-    # directly. Two cases need that:
-    #   * a CloudNativePG install older than the one that added the Pooler, where
-    #     `make pooler` was never run -- otherwise an upgrade points the DSN at a
-    #     Service that does not exist and the workers lose the database;
-    #   * a workload that needs a session of its own: plain SET, session advisory
-    #     locks, LISTEN/NOTIFY, temporary tables. PgBouncer runs in transaction
-    #     mode. (H3 itself needs none of these: it claims tasks with FOR UPDATE
-    #     SKIP LOCKED and takes only transaction-scoped advisory locks.)
-    #
-    # Switching between this cluster's Services (<cluster>-rw, -ro, -r,
-    # <cluster>-pooler-*) keeps the release on the database it already runs on;
-    # pointing it at a different PostgreSQL gives the release its own database
-    # there, so copy the data over first if it should keep the old one. Any
-    # spelling in-cluster DNS resolves to the same Service counts as the same
-    # host: with .svc, with .svc.cluster.local, or with neither.
-    #
-    # -ro and -r are read-only Services. The H3 workers write, so they are
-    # listed above only as the same database, not as hosts to point at.
-    host: ""
     passwordKey: password
     user: h3
-    # Which database on that host. **Leave it empty unless this release is meant
-    # to share a database with another one.** Empty is not "unset": it is the
-    # database this release already runs on, or, for a first install,
-    # h3_<namespace>_<release>_<hash> -- created by the Database below, owned by
-    # user, and needing nothing set here.
-    #
-    # Naming one (the shared minimaxh3, say) uses it as it is and creates
-    # nothing, so it must exist. Two releases on one database run each other's
-    # tasks: a worker claims any queued task of its capability, whichever release
-    # queued it. That is why this is per release by default.
-    database: ""
     port: 5432
-    # Render the CloudNativePG Database for the per-release name above. Off: the
-    # database must already exist. Ignored when database names one.
-    createDatabase: true
-    # The CloudNativePG Cluster (in fromSecret.namespace) the Database is created on.
-    cluster: cnpg
+    # Host. Empty: <cluster>-pooler-rw.<namespace>.svc.cluster.local, the PgBouncer
+    # Pooler the modelsphere installer applies -- cnpg-pooler-rw.middleware.svc.cluster.local
+    # here. Set <cluster>-rw.<namespace>.svc.cluster.local for the primary itself, which a
+    # cluster without a Pooler needs. README "Database" has the rest.
+    host: ""
+    # Which database. Empty: the one this release already runs on, else its own
+    # h3_<namespace>_<release>_<hash>, created by the Database below. Naming a shared one
+    # makes two releases run each other's tasks.
+    database: ""
+    createDatabase: true   # render the CloudNativePG Database for the name above
+    cluster: cnpg          # the Cluster that Database is created on, and whose Pooler host is used
 
 # 两个能力池:各自的模型、并行度、副本数。任务表按 required_capability 分流,共库不串。
 pools:

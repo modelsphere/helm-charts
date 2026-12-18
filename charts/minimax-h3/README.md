@@ -429,10 +429,41 @@ not serve the CRD.
 
 With no `database.*` values the chart connects to the CloudNativePG cluster from the
 modelsphere installer (Cluster `middleware/cnpg`), whose bootstrap creates role `h3` and keeps
-its password in Secret `middleware/cnpg-rw`, named after the read-write Service on purpose. The
-chart `lookup`s that Secret and writes the DSN
-`postgresql://h3:<pw>@cnpg-rw.middleware.svc.cluster.local:5432/<database>` into a Secret of its
-own (user and password URL-escaped).
+its password in Secret `middleware/cnpg-rw`. The chart `lookup`s that Secret and writes the DSN
+`postgresql://h3:<pw>@cnpg-pooler-rw.middleware.svc.cluster.local:5432/<database>` into a Secret
+of its own (user and password URL-escaped).
+
+### Which host
+
+Three values answer three different questions, so none of them replaces `host`:
+
+| | answers |
+| --- | --- |
+| `fromSecret.namespace` + `.name` | which Kubernetes Secret holds the password |
+| `fromSecret.cluster` | which CloudNativePG Cluster the `Database` object is created on |
+| `fromSecret.host` | which address to connect to |
+
+`host` empty resolves to `<cluster>-pooler-rw.<namespace>.svc.cluster.local`: the PgBouncer
+Pooler the modelsphere installer applies with the Cluster. It is derived from `cluster` and
+`namespace` rather than written into `values.yaml`, so overriding either moves the host with it.
+With no `cluster` it falls back to `<name>.<namespace>.svc.cluster.local`.
+
+Set `host` to `<cluster>-rw.<namespace>.svc.cluster.local` — the primary itself — for either of:
+
+- a CloudNativePG install predating the Pooler, where `make pooler` was never run. Otherwise an
+  upgrade repoints the DSN at a Service that does not resolve and the workers lose the database;
+- a workload that needs a session of its own: plain `SET`, session advisory locks,
+  `LISTEN`/`NOTIFY`, temporary tables. PgBouncer runs in transaction mode. H3 itself needs none
+  of these — it claims tasks with `FOR UPDATE SKIP LOCKED` and takes only transaction-scoped
+  advisory locks — so the Pooler is the default.
+
+Changing `host` between this Cluster's own Services (`<cluster>-rw`, `-ro`, `-r`,
+`<cluster>-pooler-*`) keeps the release on the database it already runs on. Pointing it at a
+different PostgreSQL gives the release its own database there, so copy the data over first if it
+should keep the old one. Any spelling in-cluster DNS resolves to the same Service counts as the
+same host (with `.svc`, with `.svc.cluster.local`, or with neither), as do differences in case or
+a trailing dot. `-ro` and `-r` count as the same database but the workers write, so do not point
+`host` at them.
 
 **Each release gets a database of its own**: `h3_<namespace>_<release>_<hash>` (lowercased,
 other characters as `_`, cut to fit PostgreSQL's 63 bytes; `<hash>` is 8 hex of
@@ -464,8 +495,8 @@ and `patch` on `databases.postgresql.cnpg.io` in that namespace.
 | `database.fromSecret.namespace` / `.name` | `middleware` / `cnpg-rw` | Where the password is; set either to `""` to turn the lookup off |
 | `database.fromSecret.database` | `""` | Empty: the database the release already runs on, else its own, created as above. A name (such as the bootstrap's `minimaxh3`) is used as it is and nothing is created |
 | `database.fromSecret.createDatabase` | `true` | Off: the release's database must already exist |
-| `database.fromSecret.cluster` | `cnpg` | The CloudNativePG Cluster the `Database` is created on |
-| `database.fromSecret.host` | `""` | Empty: `<name>.<namespace>.svc.cluster.local` |
+| `database.fromSecret.cluster` | `cnpg` | The CloudNativePG Cluster the `Database` is created on, and whose Pooler the default host names |
+| `database.fromSecret.host` | `""` | Empty: the Cluster's Pooler, `<cluster>-pooler-rw.<namespace>.svc.cluster.local`; see above |
 | `database.fromSecret.user` / `.port` / `.passwordKey` | `h3` / `5432` / `password` | |
 | `database.url` | `""` | Wins over everything; required for plain `helm template` |
 | `database.existingSecret` | `""` | A DSN Secret you manage (key `existingSecretKey`). Used as given whether or not `create` is on: the chart then writes no DSN Secret and creates no database. Only `database.url` wins over it |
