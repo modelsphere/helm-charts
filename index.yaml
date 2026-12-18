@@ -1502,6 +1502,22 @@ entries:
   minimax-h3:
   - apiVersion: v2
     appVersion: 0.2.2
+    created: "2026-12-18T06:42:46.819985979Z"
+    description: Self-hosted MiniMax H3-compatible video generation for the open-weight
+      MiniMax H3 models -- H3 Router, H3 Server and SGLang in one release, with separate
+      FL2VA and Ref2VA pools
+    digest: e076e2140e42dc823f611c8bf828c4fdeb94282c1b1b7f567161227e545a3afe
+    home: https://github.com/modelsphere/minimax-h3-server
+    name: minimax-h3
+    sources:
+    - https://github.com/modelsphere/minimax-h3-server
+    - https://github.com/modelsphere/helm-charts
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/minimax-h3-0.3.4/minimax-h3-0.3.4.tgz
+    version: 0.3.4
+  - apiVersion: v2
+    appVersion: 0.2.2
     created: "2026-12-17T08:55:43.535145224Z"
     description: Self-hosted MiniMax H3-compatible video generation for the open-weight
       MiniMax H3 models -- H3 Router, H3 Server and SGLang in one release, with separate
@@ -4330,4 +4346,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-12-18T01:56:19.181015216Z"
+generated: "2026-12-18T06:42:46.820209015Z"
