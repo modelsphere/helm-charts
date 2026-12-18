@@ -758,10 +758,21 @@ lifecycle:
     # the load balancer and runs this hook AT THE SAME TIME, not one after the
     # other, and the pod has no way to check whether that removal finished yet.
     #
-    # Set it to however long whatever routes traffic here needs to notice. Cilium
-    # suggests ~1s for a ClusterIP Service and ~10s if an external load balancer
-    # is in front; 5 is a safe middle default.
-    endpointSyncSeconds: 5
+    # Set it to however long whatever routes traffic here needs to notice. The
+    # default matches the PD router's own preStop wait (pd.router.preStop
+    # endpointSyncSeconds): in #92, routes took 60-90s to notice a pod the
+    # CART/OpenResty sidecar had already dropped, so 5s was not enough for
+    # anything in front of the engine. The hook skips the wait when the
+    # hang-watcher has called the engine hung, or when metrics stay unreadable
+    # for ~30s (nothing ever served here), so a dead pod does not hold its GPUs
+    # for the window. The cost is LWS crash recovery: a single-group LWS that
+    # loses its only member waits this long before the replacement takes over.
+    endpointSyncSeconds: 120
+    # Stage 1a wait for pd-ds engine leaders only. Their first job is the
+    # fast-path eviction from the PD routers (the preStop script's router
+    # block), which should not inherit the long single-node/LWS sync wait;
+    # whatever the routers keep sending after eviction is covered by the drain.
+    pdDsEndpointSyncSeconds: 5
     # Stage 1b: how long to wait, at most, for requests already accepted to
     # finish. The hook watches vLLM's own metrics and moves on as soon as the
     # server goes idle, so a quiet pod shuts down in about endpointSyncSeconds
