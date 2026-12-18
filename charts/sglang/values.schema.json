@@ -698,7 +698,8 @@
                 "properties": {
                   "use": { "type": "string" },
                   "priority": { "type": "integer" },
-                  "maxConcurrency": { "type": "integer", "minimum": 1 }
+                  "maxConcurrency": { "type": "integer", "minimum": 1 },
+                  "maxConcurrencyFromBackend": { "type": "boolean" }
                 }
               }
             }
