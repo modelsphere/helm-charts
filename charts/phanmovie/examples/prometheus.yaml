@@ -1,0 +1,15 @@
+# Direct Prometheus mode does not need a decision server.
+serviceMonitor:
+  enabled: true
+  labels: {release: kube-prometheus-stack}
+autoscaling:
+  provider: Prometheus
+  prometheusURL: http://prometheus:9090
+pools:
+  ti2vid_two_stages:
+    autoscaling:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 3
+      readyJobsPerReplica: 1
+      scaleDownStabilizationSeconds: 300

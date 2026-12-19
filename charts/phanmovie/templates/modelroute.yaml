@@ -1,0 +1,30 @@
+{{- if .Values.modelRoute.enabled }}
+{{- $mr := .Values.modelRoute }}
+{{- $route := include "phanmovie.route" . }}
+{{- $service := $mr.nginx.service | default $mr.openrestyService }}
+{{- $configMap := $mr.nginx.outputConfigMap | default $mr.outputConfigMap }}
+{{- if not (or $service $mr.nginx.selector) }}{{ fail "set modelRoute.nginx.service or modelRoute.nginx.selector" }}{{ end }}
+{{- if and (.Capabilities.APIVersions.Has "v1/Secret") (not (.Capabilities.APIVersions.Has (printf "%s/v1alpha1/ModelRoute" $mr.apiGroup))) }}
+{{- fail "the cluster does not serve the selected ModelRoute API group" }}
+{{- end }}
+apiVersion: {{ $mr.apiGroup }}/v1alpha1
+kind: ModelRoute
+metadata:
+  name: {{ $route | quote }}
+  labels: {{- include "phanmovie.labels" . | nindent 4 }}
+spec:
+  modelType: video
+  discovery:
+    service: {{ .Release.Namespace }}/{{ include "phanmovie.entryService" . }}
+    port: {{ include "phanmovie.entryPort" . }}
+  nginx:
+    route: {{ $route | quote }}
+    {{- if $service }}
+    service: {{ $service | quote }}
+    {{- else }}
+    selector: {{ $mr.nginx.selector | quote }}
+    {{- end }}
+    outputConfigMap: {{ required "set modelRoute.nginx.outputConfigMap or modelRoute.outputConfigMap (namespace/name)" $configMap | quote }}
+    peers: [{use: backend-svc}]
+    values: {{- toYaml $mr.values | nindent 6 }}
+{{- end }}

@@ -1,0 +1,19 @@
+# Only the text/image-to-video pool scales. Set the address reachable by LLMScaler.
+serviceMonitor:
+  enabled: true
+  labels: {release: kube-prometheus-stack}
+scaler:
+  serverAddress: http://decision-gen:80
+pools:
+  ti2vid_two_stages:
+    scaler:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 3
+    sloRequirement:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 3
+      queue:
+        maxDepth: 1
+        holdWhileExecuting: true

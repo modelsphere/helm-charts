@@ -1,0 +1,38 @@
+suite: Phanmovie gateway configuration
+templates:
+  - templates/modelroute.yaml
+tests:
+  - it: the shared release lint override does not enable routing
+    set:
+      modelRoute.nginx.outputConfigMap: lint/openresty-conf
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: existing gateway values still work
+    set:
+      modelRoute.enabled: true
+      modelRoute.openrestyService: gateway/video-proxy
+      modelRoute.outputConfigMap: gateway/video-routes
+    asserts:
+      - isKind: {of: ModelRoute}
+      - equal: {path: spec.nginx.service, value: gateway/video-proxy}
+      - equal: {path: spec.nginx.outputConfigMap, value: gateway/video-routes}
+
+  - it: nested keys override flat keys independently
+    set:
+      modelRoute.enabled: true
+      modelRoute.openrestyService: gateway/video-proxy
+      modelRoute.outputConfigMap: gateway/old-routes
+      modelRoute.nginx.outputConfigMap: gateway/new-routes
+    asserts:
+      - equal: {path: spec.nginx.service, value: gateway/video-proxy}
+      - equal: {path: spec.nginx.outputConfigMap, value: gateway/new-routes}
+
+  - it: accepts the shared nginx keys without flat values
+    set:
+      modelRoute.enabled: true
+      modelRoute.nginx.service: gateway/video-proxy
+      modelRoute.nginx.outputConfigMap: gateway/video-routes
+    asserts:
+      - equal: {path: spec.nginx.service, value: gateway/video-proxy}
+      - equal: {path: spec.nginx.outputConfigMap, value: gateway/video-routes}

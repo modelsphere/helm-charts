@@ -1,0 +1,24 @@
+# Copy to a private values file. Use with examples/single-pool.yaml for a
+# new two-GPU release. For an existing database, replace the database block.
+database:
+  standalone:
+    enabled: true
+    # storageClass: block-storage  # ReadWriteOnce
+# sharedStorage:
+#   storageClass: shared-filesystem  # ReadWriteMany
+
+# Place the split checkpoints under this directory on the selected GPU node.
+# Set models.existingClaim to mount a model PVC instead.
+models:
+  hostPath: /srv/video-models
+  root: "."
+# executor:
+#   nodeSelector:
+#     kubernetes.io/hostname: gpu-node
+
+# Use the original Phai-M1 filename from ModelScope. Adjust it if renamed.
+runtime:
+  extraEnv:
+    - {name: PHANMOVIE_PREPARE_WORKERS, value: "2"}
+    - name: PHANMOVIE_TRANSFORMER
+      value: diffusion_models/Phai-M1-22b-dev-transformer-bf16.safetensors

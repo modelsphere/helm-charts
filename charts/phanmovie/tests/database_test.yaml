@@ -1,0 +1,143 @@
+# Synthetic credentials for the in-memory Kubernetes provider.
+suite: PostgreSQL connection sources and CloudNativePG provisioning
+release:
+  name: movie
+  namespace: video
+templates:
+  - templates/database.yaml
+  - templates/db-secret.yaml
+kubernetesProvider:
+  scheme:
+    "v1/Secret":
+      gvr: {version: v1, resource: secrets}
+      namespaced: true
+    "v1/PersistentVolumeClaim":
+      gvr: {version: v1, resource: persistentvolumeclaims}
+      namespaced: true
+  objects:
+    - apiVersion: v1
+      kind: Secret
+      metadata: {name: cnpg-rw, namespace: middleware}
+      data: {password: "YStiIEAvPw=="}
+    - apiVersion: v1
+      kind: Secret
+      metadata: {name: other-role, namespace: middleware}
+      data: {username: "dA==", password: "dA=="}
+    - apiVersion: v1
+      kind: Secret
+      metadata: {name: movie-db, namespace: video, annotations: {meta.helm.sh/release-name: movie}}
+      data: {PHANMOVIE_INTERNAL_TOKEN: "dGVzdA=="}
+tests:
+  - it: creates a retained database in the CNPG namespace
+    template: templates/database.yaml
+    asserts:
+      - isKind: {of: Database}
+      - equal: {path: metadata.namespace, value: middleware}
+      - equal: {path: spec.cluster.name, value: cnpg}
+      - equal: {path: spec.owner, value: phanmovie}
+      - equal: {path: spec.databaseReclaimPolicy, value: retain}
+      - matchRegex: {path: spec.name, pattern: '^phanmovie_video_movie_[a-f0-9]{8}$'}
+
+  - it: reads the CNPG password, escapes it and reuses the local token
+    template: templates/db-secret.yaml
+    asserts:
+      - equal: {path: metadata.name, value: movie-db}
+      - equal: {path: data.PHANMOVIE_INTERNAL_TOKEN, decodeBase64: true, value: test}
+      - matchRegex:
+          path: data.url
+          decodeBase64: true
+          pattern: '^postgresql://phanmovie:a%2Bb%20%40%2F%3F@cnpg-rw\.middleware\.svc\.cluster\.local:5432/phanmovie_video_movie_[a-f0-9]{8}$'
+
+  - it: generates a service token on first install
+    release: {name: fresh}
+    template: templates/db-secret.yaml
+    asserts:
+      - matchRegex: {path: data.PHANMOVIE_INTERNAL_TOKEN, decodeBase64: true, pattern: '^[A-Za-z0-9]{64}$'}
+
+  - it: an existing runtime secret supplies only the token
+    set:
+      runtime.existingSecret: my-token
+      database.fromSecret.database: existing
+    template: templates/db-secret.yaml
+    asserts:
+      - notExists: {path: data.PHANMOVIE_INTERNAL_TOKEN}
+      - matchRegex: {path: data.url, decodeBase64: true, pattern: '/existing$'}
+
+  - it: fails a connected install if the CNPG Secret does not exist
+    capabilities:
+      apiVersions: ["v1/Secret", "postgresql.cnpg.io/v1/Database"]
+    set:
+      database.fromSecret.name: absent
+    template: templates/db-secret.yaml
+    asserts:
+      - failedTemplate: {errorPattern: 'CloudNativePG password Secret middleware/absent not found'}
+
+  - it: rejects missing password keys
+    set:
+      database.fromSecret.passwordKey: missing
+    template: templates/db-secret.yaml
+    asserts:
+      - failedTemplate: {errorPattern: 'needs key missing'}
+
+  - it: rejects a password Secret for a different role
+    set:
+      database.fromSecret.name: other-role
+    template: templates/db-secret.yaml
+    asserts:
+      - failedTemplate: {errorPattern: 'does not match the username'}
+
+  - it: a direct URL wins over an existing Secret and skips the CNPG password lookup
+    capabilities:
+      apiVersions: ["v1/Secret"]
+    set:
+      database.url: postgresql://db.example.org/video?sslmode=require
+      database.existingSecret: alternate
+      database.fromSecret.name: absent
+    template: templates/db-secret.yaml
+    asserts:
+      - equal: {path: data.url, decodeBase64: true, value: "postgresql://db.example.org/video?sslmode=require"}
+      - equal: {path: data.PHANMOVIE_INTERNAL_TOKEN, decodeBase64: true, value: test}
+
+  - it: keeps the generated token when moving to an external DSN Secret
+    release: {upgrade: true}
+    set:
+      database.existingSecret: external-db
+    template: templates/db-secret.yaml
+    asserts:
+      - equal: {path: metadata.name, value: movie-token}
+      - notExists: {path: data.url}
+      - equal: {path: data.PHANMOVIE_INTERNAL_TOKEN, decodeBase64: true, value: test}
+
+  - it: can read a password Secret for a host with no CNPG resources
+    capabilities:
+      apiVersions: ["v1/Secret"]
+    set:
+      database.fromSecret.host: pg.example.org
+      database.fromSecret.database: video
+      database.fromSecret.createDatabase: false
+    template: templates/db-secret.yaml
+    asserts:
+      - matchRegex: {path: data.url, decodeBase64: true, pattern: '@pg\.example\.org:5432/video$'}
+
+  - it: honors the switch to disable CNPG provisioning
+    set:
+      database.fromSecret.createDatabase: false
+    template: templates/database.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: a supplied DSN Secret skips database creation
+    set:
+      database.existingSecret: video-db
+    template: templates/database.yaml
+    asserts:
+      - hasDocuments: {count: 0}
+
+  - it: preserves the service token when upgrading a standalone release
+    release: {upgrade: true}
+    template: templates/db-secret.yaml
+    set:
+      database.standalone.enabled: true
+    asserts:
+      - documentIndex: 1
+        equal: {path: data.PHANMOVIE_INTERNAL_TOKEN, decodeBase64: true, value: test}
