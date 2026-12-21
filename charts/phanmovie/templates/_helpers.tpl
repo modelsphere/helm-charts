@@ -113,6 +113,7 @@ phanmovie.io/pool: {{ . | quote }}
 - name: PHANMOVIE_RETENTION_HOURS
   value: {{ $v.runtime.retentionHours | default 24 | quote }}
 {{- end }}
+{{- /* Remove superseded shared settings from both containers. Only Server gets the replacement. */}}
 {{- $serverEnhancer := $v.server.enhancerEnv | default dict }}
 {{- range $v.runtime.extraEnv }}
 {{- if not (hasKey $serverEnhancer .name) }}
@@ -144,7 +145,7 @@ phanmovie.io/pool: {{ . | quote }}
 {{- end -}}
 
 {{- define "phanmovie.route" -}}
-{{- coalesce .Values.modelRoute.nginx.route .Values.serviceId .Values.modelRoute.route -}}
+{{- coalesce .Values.modelRoute.nginx.route .Values.serviceId .Values.modelRoute.route .Release.Name -}}
 {{- end -}}
 
 {{- define "phanmovie.publicBaseUrl" -}}
@@ -208,10 +209,12 @@ phanmovie.io/pool: {{ . | quote }}
 {{- if hasKey $reserved $env.name }}{{ fail (printf "duplicate runtime.extraEnv entry %s" $env.name) }}{{ end -}}
 {{- $_ := set $reserved $env.name true -}}
 {{- end -}}
+{{- /* The schema reserves other generated names. Only runtime.extraEnv may override retention. */ -}}
+{{- $_ := set $reserved "PHANMOVIE_RETENTION_HOURS" true -}}
 {{- range $role := list "router" "server" "executor" -}}
 {{- $names := ternary (dict) (deepCopy $reserved) (eq $role "router") -}}
 {{- range $env := (index $v $role).extraEnv -}}
-{{- if or (hasKey $names $env.name) (hasKey $v.server.enhancerEnv $env.name) -}}
+{{- if or (hasKey $names $env.name) (and (eq $role "server") (hasKey $v.server.enhancerEnv $env.name)) -}}
 {{- fail (printf "duplicate %s.extraEnv entry %s" $role $env.name) -}}
 {{- end -}}
 {{- $_ := set $names $env.name true -}}

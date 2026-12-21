@@ -1,3 +1,4 @@
+{{- /* Validate the whole release even when the Router is disabled. */ -}}
 {{- include "phanmovie.validate" . -}}
 {{- if .Values.router.enabled }}
 {{- $labels := include "phanmovie.workloadLabels" (dict "root" . "component" "router") -}}

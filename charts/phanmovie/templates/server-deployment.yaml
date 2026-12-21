@@ -2,10 +2,9 @@
 {{- $mode := include "phanmovie.databaseSource" . }}
 {{- $dbRevision := "" }}
 {{- if eq $mode "fromSecret" }}
-{{- $source := .Values.database.fromSecret }}
-{{- $secret := lookup "v1" "Secret" $source.namespace $source.name | default dict }}
-{{- $revision := (default dict $secret.metadata).resourceVersion | default "" }}
-{{- $dbRevision = printf "%s/%s" (toJson $source) $revision | sha256sum }}
+{{- with include "phanmovie.cnpgUrl" . }}
+{{- $dbRevision = . | sha256sum }}
+{{- end }}
 {{- else if eq $mode "standalone" }}
 {{- $dbRevision = "standalone" }}
 {{- else if eq $mode "url" }}

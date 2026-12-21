@@ -437,10 +437,20 @@
           "type": "string"
         },
         "gpus": {
-          "enum": [
-            "",
-            "2",
-            2
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "",
+                "2"
+              ]
+            },
+            {
+              "type": "integer",
+              "enum": [
+                2
+              ]
+            }
           ]
         },
         "localPath": {
@@ -461,6 +471,21 @@
     },
     "affinity": {
       "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "tolerations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "runtimeClassName": {
+      "type": "string"
     },
     "sharedStorage": {
       "type": "object",
@@ -657,6 +682,30 @@
             "shard",
             "collect"
           ]
+        },
+        "schedulerName": {
+          "type": "string"
+        },
+        "priorityClassName": {
+          "type": "string"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "tolerations": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "runtimeClassName": {
+          "type": "string"
         }
       }
     },
@@ -805,6 +854,9 @@
               "minimum": 1
             }
           }
+        },
+        "runtimeClassName": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -1031,6 +1083,9 @@
               "pattern": "^https?://[^/\\s@?#]+/?$"
             }
           }
+        },
+        "runtimeClassName": {
+          "type": "string"
         }
       },
       "additionalProperties": false
@@ -1087,8 +1142,7 @@
         "route": {
           "type": "string",
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$",
-          "maxLength": 63,
-          "minLength": 1
+          "maxLength": 63
         },
         "openrestyService": {
           "type": "string",

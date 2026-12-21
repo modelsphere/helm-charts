@@ -173,8 +173,10 @@ upgrades. It stores the token in `<release>-db` alongside a managed URL or in
 set `runtime.existingSecret` to a Secret containing `PHANMOVIE_INTERNAL_TOKEN`.
 
 After rotating a password in `database.fromSecret`, run a Helm upgrade to refresh
-the local Secret and restart pool Pods. If you rotate credentials directly in an
-externally managed Secret, restart the pool Pods to reload their environment.
+the local Secret and restart pool Pods. The rollout annotation tracks the connection
+URL, so metadata-only edits to the source Secret leave Pods running.
+If you rotate credentials directly in an externally managed Secret, restart the
+pool Pods to reload their environment.
 
 Back up the database and shared files before changing connection settings. Keep
 the same database to retain tasks. The chart does not copy data between databases.
@@ -203,13 +205,23 @@ and `runtime.existingSecret` to its name and `database.existingSecretKey` to
   storage or GPU workloads.
 - **Scheduling** — For a paired Pod, the pool's `executor` settings take precedence
   over global `executor`, `server` and top-level scheduling settings, in that order.
+  The Router and access log collector inherit top-level `schedulerName`,
+  `priorityClassName`, `nodeSelector`, `tolerations`, `affinity` and `runtimeClassName`.
+  Set overrides under `router` or `accessLog` for each component. Keep GPU-specific
+  settings under `executor` to schedule the collector on CPU nodes.
   `model.gpus` is per Pod and must be 2. Swiss can discover pool Pods by their
   `app=<release>-phanmovie` label. Generic catalog keys for CART, cache and a
   single top-level image do not configure these workloads.
+- **Executor memory** — Size `executor.resources.requests.memory` (default 64Gi)
+  from measured peaks including shared memory. Kubernetes does not reserve the
+  16Gi `executor.shmSize` separately. Set a memory limit if required by your cluster.
 - **Prompt enhancement** — See the [Qwen4 deployment guide](https://github.com/modelsphere/phanmovie/tree/main/deploy/qwen4).
   To use the separate SGLang service, append `-f ../phanmovie/deploy/qwen4/client.yaml`.
   Use `server.enhancerEnv` with `valueFrom.secretKeyRef` for Server-only credentials.
-  `runtime.extraEnv` is shared with the Executor.
+  `runtime.extraEnv` is shared with the Executor. When a key also appears in
+  `server.enhancerEnv`, the chart removes the shared entry from both containers
+  and supplies the new value only to the Server. Use `runtime.retentionHours`
+  or a shared `runtime.extraEnv` override for `PHANMOVIE_RETENTION_HOURS`.
 - **Access logs** — During migration from `accessLog.mode: legacy`, switch to
   `shard` first. Enable `collect` once all legacy writers have exited.
 
@@ -244,7 +256,10 @@ kubectl -n video get deployment,llmscaler,jobslorequirement
 - `queue.maxDepth` sets the target tasks per replica. With an upper bound and
   `queue.holdWhileExecuting` enabled, the default query holds capacity during
   execution unless demand exceeds capacity. It falls back to the configured maximum
-  if replica metrics disappear. `queue.promql` overrides the query and expands
+  if replica metrics disappear. A partial backlog can trigger scale-up. The hold
+  policy waits for both job metrics before scaling down. With the direct queue
+  query, a single available metric contributes its count. When both are missing
+  the query returns no sample. `queue.promql` overrides the query and expands
   `__SCOPE__` to the namespace, Service and pool labels.
 - Legacy `pools.<workflow>.autoscaling` supports `Prometheus` and `JobSLO`.
   Use only one configuration style per pool. The legacy offline preview omits
@@ -256,7 +271,10 @@ Enable [modelroute.yaml](examples/modelroute.yaml) only with the gateway control
 and its ModelRoute CRD installed. Replace `modelRoute.nginx.service` or provide
 `modelRoute.nginx.selector`, set `modelRoute.nginx.outputConfigMap` to
 `namespace/name` and set `modelRoute.url` to the public HTTPS URL ending in the route.
-The route comes from `modelRoute.nginx.route`, then `serviceId`, then `modelRoute.route`.
+The route comes from `modelRoute.nginx.route`, then `serviceId`, then `modelRoute.route`,
+and defaults to the Helm release name. If you previously used the implicit
+`/phanmovie` path, set `modelRoute.route: phanmovie` to keep it. Choose distinct routes
+when multiple namespaces share a gateway.
 `server.config.publicBaseUrl` overrides the download origin and supports `__ROUTE__`.
 The older `modelRoute.openrestyService` and `modelRoute.outputConfigMap` are fallbacks.
 Configure authentication and access control before exposing the service.
@@ -286,10 +304,14 @@ FROM pg_stat_activity WHERE application_name = 'phanmovie-cleanup';
 
 ## Tests
 
-Run from the repository root with Helm, helm-unittest, pytest and PyYAML installed.
-Install promtool to also exercise the queue queries.
+CI runs Helm lint, template and helm-unittest. Run the additional Python tests
+locally with pytest, PyYAML and promtool for the queue queries. Check more than
+one Helm version when changing the schema. Run from the repository root.
 
 ```bash
+helm version --short
+helm lint --strict charts/phanmovie
+helm template movie charts/phanmovie > /dev/null
 helm unittest charts/phanmovie
 python3 -m pytest -q charts/phanmovie/tests/test_chart.py
 ```

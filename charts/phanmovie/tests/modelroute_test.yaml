@@ -36,3 +36,24 @@ tests:
     asserts:
       - equal: {path: spec.nginx.service, value: gateway/video-proxy}
       - equal: {path: spec.nginx.outputConfigMap, value: gateway/video-routes}
+
+  - it: defaults the route and resource name to the release
+    release: {name: movie-a}
+    set:
+      modelRoute.enabled: true
+      modelRoute.nginx.service: gateway/video-proxy
+      modelRoute.nginx.outputConfigMap: gateway/video-routes
+    asserts:
+      - equal: {path: metadata.name, value: movie-a}
+      - equal: {path: spec.nginx.route, value: movie-a}
+
+  - it: respects an explicit legacy route
+    release: {name: movie-b}
+    set:
+      modelRoute.enabled: true
+      modelRoute.route: custom-route
+      modelRoute.nginx.service: gateway/video-proxy
+      modelRoute.nginx.outputConfigMap: gateway/video-routes
+    asserts:
+      - equal: {path: metadata.name, value: custom-route}
+      - equal: {path: spec.nginx.route, value: custom-route}

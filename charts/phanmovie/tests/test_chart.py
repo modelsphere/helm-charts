@@ -296,24 +296,68 @@ def test_per_pool_weights_are_applied_to_both_containers_and_other_pools_inherit
             assert env["PHANMOVIE_MSR_LORA"] == f"{mount}/{lora}"
 
 
-@pytest.mark.parametrize(
-    "values",
-    [
-        {"pools": dict.fromkeys(WORKFLOWS, 0)},
-        {"pools": {k: {"enabled": False} for k in WORKFLOWS}},
-        {"pools": {"dfr_msr": {"enabled": "false"}}},
-        {"pools": {"dfr_msr": {"replicaCount": -1}}},
-        {"pools": {"dfr_msr": {"replicas": 2}}},
-        {"pools": {"other": 1}},
-        {"executor": {"resources": {"limits": {"nvidia.com/gpu": 1}}}},
-        {"router": {"image": {"repository": ""}}},
-        {"server": {"image": {"repository": "example.org/api:old"}}},
-        {"executor": {"image": {"tag": "bad/tag"}}},
-        {"executor": {"image": {"pullPolicy": "Sometimes"}}},
-    ],
-)
-def test_invalid_deployment_is_rejected(values):
-    assert template(values).returncode != 0
+def assert_rejected(values, expected):
+    result = template(values)
+    assert result.returncode != 0, values
+    # Helm reports schema locations as dotted paths or JSON pointers.
+    error = result.stderr
+    assert "not valid against metaschema" not in error, error
+    assert expected in error or expected in error.replace("/", ".").replace("~1", "/"), error
+
+
+@pytest.mark.parametrize(("values", "expected"), [
+    ({"pools": dict.fromkeys(WORKFLOWS, 0)}, "at least one workflow in pools must be enabled"),
+    ({"pools": {k: {"enabled": False} for k in WORKFLOWS}}, "at least one workflow in pools must be enabled"),
+    ({"pools": {"dfr_msr": {"enabled": "false"}}}, "pools.dfr_msr.enabled"),
+    ({"pools": {"dfr_msr": {"replicaCount": -1}}}, "pools.dfr_msr.replicaCount"),
+    ({"pools": {"dfr_msr": {"replicas": 2}}}, "replicas"),
+    ({"pools": {"other": 1}}, "other"),
+    ({"executor": {"resources": {"limits": {"nvidia.com/gpu": 1}}}}, "executor.resources.limits.nvidia.com/gpu"),
+    ({"router": {"image": {"repository": ""}}}, "router.image.repository"),
+    ({"server": {"image": {"repository": "example.org/api:old"}}}, "server.image.repository"),
+    ({"executor": {"image": {"tag": "bad/tag"}}}, "executor.image.tag"),
+    ({"executor": {"image": {"pullPolicy": "Sometimes"}}}, "executor.image.pullPolicy"),
+])
+def test_invalid_deployment_is_rejected(values, expected):
+    assert_rejected(values, expected)
+
+
+@pytest.mark.parametrize("gpus", ["", "2", 2])
+def test_paired_gpu_count_accepts_string_and_integer(gpus):
+    docs = resources({"model": {"gpus": gpus}})
+    pod = docs["Deployment", "movie-dfr-msr"]["spec"]["template"]["spec"]
+    assert pod["containers"][1]["resources"]["limits"]["nvidia.com/gpu"] == 2
+
+
+@pytest.mark.parametrize("role", ["server", "executor"])
+def test_retention_override_is_shared_only(role):
+    extra = [{"name": "PHANMOVIE_RETENTION_HOURS", "value": "48"}]
+    assert_rejected({role: {"extraEnv": extra}}, f"duplicate {role}.extraEnv entry PHANMOVIE_RETENTION_HOURS")
+
+
+def test_enhancer_names_are_checked_on_the_server_only():
+    key = "PHANMOVIE_ENHANCER_MODEL"
+    extra = [{"name": key, "value": "other"}]
+    server = {"enhancerEnv": {key: {"value": "server-model"}}}
+    docs = resources({"server": server, "router": {"extraEnv": extra}})
+    pod = docs["Deployment", "movie-router"]["spec"]["template"]["spec"]
+    assert extra[0] in pod["containers"][0]["env"]
+    assert_rejected({"server": {**server, "extraEnv": extra}}, f"duplicate server.extraEnv entry {key}")
+
+
+def test_collector_inherits_global_scheduling_without_pool_overrides():
+    common = {"nodeSelector": {"zone": "east"}, "schedulerName": "batch", "runtimeClassName": "shared",
+              "tolerations": [{"key": "dedicated", "operator": "Exists"}], "priorityClassName": "normal"}
+    docs = resources({**common, "imagePullSecrets": [{"name": "pull"}],
+                      "accessLog": {"mode": "collect", "nodeSelector": {"role": "logs"}},
+                      "router": {"runtimeClassName": "proxy"},
+                      "executor": {"nodeSelector": {"role": "gpu"}, "runtimeClassName": "gpu"}})
+    for name, overrides in [("router", {"runtimeClassName": "proxy"}),
+                            ("access-collector", {"nodeSelector": {"role": "logs"}}),
+                            ("dfr-msr", {"nodeSelector": {"role": "gpu"}, "runtimeClassName": "gpu"})]:
+        pod = docs["Deployment", "movie-" + name]["spec"]["template"]["spec"]
+        assert {k: pod[k] for k in common} == {**common, **overrides}
+        assert pod["imagePullSecrets"] == [{"name": "pull"}]
 
 
 def test_legacy_offline_image_overrides_apply_to_every_deployment():
@@ -415,6 +459,8 @@ def test_jobslo_queue_query(tmp_path):
     query = resources(values)["JobSLORequirement", name]["spec"]["queue"]["promql"]
     settings["maxDepth"] = 3
     deeper = resources(values)["JobSLORequirement", name]["spec"]["queue"]["promql"]
+    settings["jobSLO"]["holdWhileExecuting"] = False
+    direct = resources(values)["JobSLORequirement", name]["spec"]["queue"]["promql"]
     labels = f'namespace="video",service="{name}",pool="{pool}"'
     other_pool = 'namespace="video",service="movie-ti2vid-two-stages",pool="ti2vid_two_stages"'
 
@@ -431,6 +477,8 @@ def test_jobslo_queue_query(tmp_path):
         (3, 0, 1, 3, 3),       # backlog without running jobs
         (None, 0, 2, 2, 6),    # partial or complete loss of job metrics
         (0, None, 1, 1, 3),
+        (5, None, 2, 5, 6),    # a visible backlog can still trigger scale-up
+        (None, 3, 1, 3, 3),
         (None, None, 2, 2, 6),
         (None, None, None, 5, 15),  # desired replica metric also missing
     ]
@@ -442,10 +490,14 @@ def test_jobslo_queue_query(tmp_path):
                     inputs.append(series(f"phanmovie_pool_{metric}_jobs", f'{labels},pod="{pod}"', value))
         if replicas is not None:
             inputs.append(series("kube_deployment_spec_replicas", f'namespace="video",deployment="{name}"', replicas))
+        observed = [v for v in (ready, executing) if v is not None]
         tests.append({
             "name": f"ready={ready}, executing={executing}, replicas={replicas}",
             "input_series": inputs,
             "promql_expr_test": [
+                {"expr": direct, "eval_time": "0m",
+                 "exp_samples": [{"labels": "{}", "value": sum(observed)}] if observed else []},
+            ] + [
                 {"expr": expr, "eval_time": "0m", "exp_samples": [{"labels": "{}", "value": expected}]}
                 for expr, expected in ((query, depth), (deeper, deeper_depth))
             ],
@@ -488,7 +540,7 @@ def test_scaling_requires_configured_endpoint_and_positive_minimum(provider):
     assert result.returncode and key in result.stderr
     values["autoscaling"][key] = "http://metrics:9090"
     values["pools"]["dfr_msr"]["autoscaling"]["minReplicas"] = 0
-    assert template(values).returncode != 0
+    assert_rejected(values, "minReplicas")
 
 
 def test_model_route_matches_router_and_download_url():
@@ -508,7 +560,7 @@ def test_model_route_matches_router_and_download_url():
     for key in ("service", "outputConfigMap"):
         for invalid in ("", "missing-namespace"):
             values["modelRoute"]["nginx"][key] = invalid
-            assert template(values).returncode != 0
+            assert_rejected(values, key)
         values["modelRoute"]["nginx"][key] = nginx[key]
 
 
@@ -524,33 +576,34 @@ def test_nested_gateway_rejects_invalid_values(key):
     assert result.returncode != 0 and key in result.stderr
 
 
-@pytest.mark.parametrize("values", [
-    {"database": {"url": "http://localhost/old"}},
-    {"database": {"existingSecret": "other-db", "existingSecretKey": ""}},
-    {"database": {"existingSecret": "movie-token"}},
-    {"database": {"create": False}},
-    {"database": {"fromSecret": {"host": "other/path"}}},
-    {"database": {"fromSecret": {"name": ""}}},
-    {"runtime": {"existingSecret": "movie-db"}},
-    {"runtime": {"databaseUrl": "postgresql://localhost/old"}},
-    *[{component: {"extraEnv": [{"name": "PHANMOVIE_DATABASE_URL", "value": "old"}]}}
-      for component in ("runtime", "server", "executor", "router")],
-    {"sharedStorage": {"create": False}},
-    {"model": {"gpus": 4}},
-    {"router": {"replicacount": 2}},
-    {"router": {"enabled": False}},
-    {"server": {"enabled": False}},
-    {"sloRequirement": {"enabled": True}},
-    {"scaler": {"enabled": True, "maxReplicas": 2, "minReplicas": 3}},
-    {"serviceMonitor": {"enabled": True}, "scaler": {"enabled": True, "maxReplicas": 2},
-     "sloRequirement": {"enabled": True, "maxReplicas": 3}},
-    {"serviceMonitor": {"enabled": True}, "scaler": {"enabled": True},
-     "pools": {"dfr_msr": {"autoscaling": {"enabled": True}}}},
-    {"modelRoute": {"enabled": True, "url": "https://video.example.org/other",
-                    "nginx": {"service": "gateway/entry", "outputConfigMap": "gateway/routes"}}},
+@pytest.mark.parametrize(("values", "expected"), [
+    ({"database": {"url": "http://localhost/old"}}, "database.url"),
+    ({"database": {"existingSecret": "other-db", "existingSecretKey": ""}}, "database.existingSecretKey"),
+    ({"database": {"existingSecret": "movie-token"}}, "database.existingSecret conflicts"),
+    ({"database": {"create": False}}, "database.create=false requires database.existingSecret"),
+    ({"database": {"fromSecret": {"host": "other/path"}}}, "database.fromSecret.host"),
+    ({"database": {"fromSecret": {"name": ""}}}, "password Secret name and namespace"),
+    ({"runtime": {"existingSecret": "movie-db"}}, "runtime.existingSecret must not reference"),
+    ({"runtime": {"databaseUrl": "postgresql://localhost/old"}}, "databaseUrl"),
+    *[({role: {"extraEnv": [{"name": "PHANMOVIE_DATABASE_URL", "value": "old"}]}}, f"{role}.extraEnv.0.name")
+      for role in ("runtime", "server", "executor", "router")],
+    ({"sharedStorage": {"create": False}}, "sharedStorage.create=false requires sharedStorage.existingClaim"),
+    ({"model": {"gpus": 4}}, "model.gpus"),
+    ({"router": {"replicacount": 2}}, "replicacount"),
+    ({"router": {"enabled": False}}, "router.enabled=false requires one enabled pool"),
+    ({"server": {"enabled": False}}, "server.enabled=false requires router.poolUrls"),
+    ({"sloRequirement": {"enabled": True}}, "autoscaling requires serviceMonitor.enabled"),
+    ({"scaler": {"enabled": True, "maxReplicas": 2, "minReplicas": 3}}, "minReplicas must not exceed maxReplicas"),
+    ({"serviceMonitor": {"enabled": True}, "scaler": {"enabled": True, "maxReplicas": 2},
+      "sloRequirement": {"enabled": True, "maxReplicas": 3}}, "SLO bounds must fit the scaler bounds"),
+    ({"serviceMonitor": {"enabled": True}, "scaler": {"enabled": True},
+      "pools": {"dfr_msr": {"autoscaling": {"enabled": True}}}}, "do not mix autoscaling with scaler"),
+    ({"modelRoute": {"enabled": True, "url": "https://video.example.org/other",
+                     "nginx": {"service": "gateway/entry", "outputConfigMap": "gateway/routes"}}},
+     "modelRoute.url must end in /movie"),
 ])
-def test_invalid_configuration_fails_before_install(values):
-    assert template(values).returncode != 0
+def test_invalid_configuration_fails_before_install(values, expected):
+    assert_rejected(values, expected)
 
 
 def test_cnpg_offline_render_never_supplies_placeholder_credentials():

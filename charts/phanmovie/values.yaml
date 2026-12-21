@@ -12,6 +12,9 @@ model:
 schedulerName: ""
 priorityClassName: ""
 affinity: {}
+nodeSelector: {}
+tolerations: []
+runtimeClassName: ""
 
 sharedStorage:
   mountPath: /data/phanmovie
@@ -67,6 +70,13 @@ runtime:
 
 accessLog:
   mode: legacy         # Use shard during migration, then collect after old writers exit.
+  # The collector inherits top-level scheduling defaults, independent of GPU pools.
+  schedulerName: ""
+  priorityClassName: ""
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  runtimeClassName: ""
 
 models:
   # An existing PVC takes precedence over a host directory.
@@ -108,6 +118,7 @@ server:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  runtimeClassName: ""
   podAnnotations: {}
 
 executor:
@@ -123,6 +134,8 @@ executor:
   affinity: {}
   podAnnotations: {}
   runtimeClassName: ""
+  # Size requests.memory for the process and its expected /dev/shm use together.
+  # shmSize caps the volume. It does not reserve additional node memory.
   shmSize: 16Gi
   extraEnv: []
   resources:
@@ -148,6 +161,7 @@ router:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  runtimeClassName: ""
   podAnnotations: {}
 
 serviceMonitor:
@@ -163,9 +177,9 @@ serviceMonitor:
 modelRoute:
   enabled: false
   apiGroup: routing.modelsphere.dev
-  route: phanmovie
+  route: ""           # Defaults to the Helm release name.
   nginx:
-    route: ""           # nginx.route > serviceId > route
+    route: ""           # nginx.route > serviceId > route > release name
     service: ""
     selector: ""
     outputConfigMap: ""

@@ -9,7 +9,10 @@
 {{- if $slo.enabled }}
 {{- $depth := $slo.queue.maxDepth | default 1 | int }}
 {{- $executing := printf "max(phanmovie_pool_executing_jobs{%s})" $selector }}
-{{- $jobs := printf "(max(phanmovie_pool_ready_jobs{%s}) + %s)" $selector $executing }}
+{{- $ready := printf "max(phanmovie_pool_ready_jobs{%s})" $selector }}
+{{- $jobs := printf "(%s + %s)" $ready $executing }}
+{{- /* Keep a partial backlog visible. Losing both metrics must not report an idle queue. */}}
+{{- $observed := printf "(%s or %s or %s)" $jobs $ready $executing }}
 {{- $capacity := printf "((max(kube_deployment_spec_replicas{namespace=%q,deployment=%q}) or vector(%d)) * %d)" $.Release.Namespace $name (int $slo.maxReplicas) $depth }}
 ---
 apiVersion: inference.modelsphere.dev/v1alpha1
@@ -34,13 +37,11 @@ spec:
     promql: {{ replace "__SCOPE__" $selector $slo.queue.promql | quote }}
     {{- else if and $slo.maxReplicas $slo.queue.holdWhileExecuting }}
     promql: >-
-      ({{ $jobs }} > {{ $capacity }})
+      ({{ $observed }} > {{ $capacity }})
       or ({{ $jobs }} and ({{ $executing }} == 0))
       or {{ $capacity }}
     {{- else }}
-    {{- $scope := replace "," ", " $selector }}
-    promql: >-
-      (max(phanmovie_pool_ready_jobs{ {{- $scope -}} })) + (max(phanmovie_pool_executing_jobs{ {{- $scope -}} }))
+    promql: {{ $observed | quote }}
     {{- end }}
 {{- end }}
 {{- if $scaler.enabled }}

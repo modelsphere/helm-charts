@@ -16,8 +16,8 @@ spec:
       labels: {{- $labels | nindent 8 }}
     spec:
       automountServiceAccountToken: false
-      {{- with .Values.imagePullSecrets }}
-      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- with include "phanmovie.scheduling" (dict "root" . "component" .Values.accessLog) }}
+      {{- . | nindent 6 }}
       {{- end }}
       containers:
         - name: collector

@@ -76,6 +76,21 @@ url
 {{- end -}}
 {{- end -}}
 
+{{/* Read the source once per render so the local Secret and rollout digest use
+     the same credentials even during a rotation. Keep this off .Values. */}}
+{{- define "phanmovie.cnpgUrl" -}}
+{{- if not (hasKey . "_phanmovieCnpgUrl") -}}
+{{- $source := .Values.database.fromSecret -}}
+{{- $secret := lookup "v1" "Secret" $source.namespace $source.name -}}
+{{- $url := "" -}}
+{{- if $secret -}}
+{{- $url = include "phanmovie.databaseUrl" (dict "root" . "secret" $secret) -}}
+{{- end -}}
+{{- $_ := set . "_phanmovieCnpgUrl" $url -}}
+{{- end -}}
+{{- ._phanmovieCnpgUrl -}}
+{{- end -}}
+
 {{/* Build a URL only for the password Secret source. */}}
 {{- define "phanmovie.databaseUrl" -}}
 {{- $source := .root.Values.database.fromSecret -}}
