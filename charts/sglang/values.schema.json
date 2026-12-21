@@ -695,11 +695,24 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
+                "required": ["use"],
                 "properties": {
-                  "use": { "type": "string" },
+                  "use": { "type": "string", "enum": ["cart", "backend", "backend-svc"] },
                   "priority": { "type": "integer" },
                   "maxConcurrency": { "type": "integer", "minimum": 1 },
-                  "maxConcurrencyFromBackend": { "type": "boolean" }
+                  "maxConcurrencyFromBackend": {
+                    "description": "Only applies to a cart peer and cannot be combined with a static maxConcurrency (the CRD ignores maxConcurrency when this is true).",
+                    "type": "boolean"
+                  },
+                  "probePath": { "type": "string" }
+                },
+                "if": {
+                  "properties": { "maxConcurrencyFromBackend": { "const": true } },
+                  "required": ["maxConcurrencyFromBackend"]
+                },
+                "then": {
+                  "properties": { "use": { "const": "cart" } },
+                  "not": { "required": ["maxConcurrency"] }
                 }
               }
             }

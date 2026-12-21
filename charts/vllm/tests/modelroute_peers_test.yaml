@@ -1,0 +1,61 @@
+# An explicit cart peer is rendered as written. maxConcurrencyFromBackend and
+# probePath have to survive the values schema (additionalProperties: false)
+# and land on spec.nginx.peers unchanged. A backend peer with maxConcurrency
+# is the multiplier that flag requires.
+suite: modelRoute nginx peers
+release:
+  name: ci
+set:
+  modelRoute.nginx.outputConfigMap: ci/openresty-conf
+tests:
+  - it: renders an explicit cart peer with maxConcurrencyFromBackend and probePath
+    template: templates/modelroute.yaml
+    documentSelector:
+      path: kind
+      value: ModelRoute
+    set:
+      modelRoute.enabled: true
+      cart.enabled: true
+      modelRoute.nginx.peers:
+        - use: cart
+          priority: 3
+          maxConcurrencyFromBackend: true
+          probePath: /v1/models
+        - use: backend
+          priority: 2
+          maxConcurrency: 100
+    asserts:
+      - equal:
+          path: spec.nginx.peers
+          value:
+            - use: cart
+              priority: 3
+              maxConcurrencyFromBackend: true
+              probePath: /v1/models
+            - use: backend
+              priority: 2
+              maxConcurrency: 100
+
+  - it: schema rejects an invalid peer use
+    template: templates/modelroute.yaml
+    set:
+      modelRoute.enabled: true
+      cart.enabled: true
+      modelRoute.nginx.peers:
+        - use: sidecar
+          priority: 1
+    asserts:
+      - failedTemplate:
+          errorPattern: "use"
+
+  - it: schema rejects a peer missing use
+    template: templates/modelroute.yaml
+    set:
+      modelRoute.enabled: true
+      cart.enabled: true
+      modelRoute.nginx.peers:
+        - priority: 1
+          maxConcurrency: 100
+    asserts:
+      - failedTemplate:
+          errorPattern: "use"
