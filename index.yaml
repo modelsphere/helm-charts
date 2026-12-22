@@ -1737,6 +1737,22 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/openresty-0.1.20/openresty-0.1.20.tgz
     version: 0.1.20
+  phanmovie:
+  - apiVersion: v2
+    appVersion: 0.1.1
+    created: "2026-12-22T03:30:25.230785143Z"
+    description: Phanmovie video generation with a router and paired server/executor
+      pools
+    digest: b1e56cd1b51b73a4d69337120686e87ab8317e7732a657f3151454ef3a8d63dc
+    home: https://github.com/modelsphere/phanmovie
+    name: phanmovie
+    sources:
+    - https://github.com/modelsphere/phanmovie
+    - https://github.com/modelsphere/helm-charts
+    type: application
+    urls:
+    - https://github.com/modelsphere/helm-charts/releases/download/phanmovie-0.1.1/phanmovie-0.1.1.tgz
+    version: 0.1.1
   rdma-injector:
   - apiVersion: v2
     appVersion: 0.2.0
@@ -4405,4 +4421,4 @@ entries:
     urls:
     - https://github.com/modelsphere/helm-charts/releases/download/vllm-0.4.0/vllm-0.4.0.tgz
     version: 0.4.0
-generated: "2026-12-21T06:48:13.319607591Z"
+generated: "2026-12-22T03:30:25.231118415Z"
