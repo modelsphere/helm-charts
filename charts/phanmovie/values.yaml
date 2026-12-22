@@ -1,0 +1,231 @@
+nameOverride: ""
+fullnameOverride: ""
+imagePullSecrets: []
+
+# Enable for connected Helm installs and upgrades. Offline renderers cannot
+# read the CNPG password Secret, even when supplied with cluster API versions.
+strictClusterChecks: false
+
+# Values written by a Swiss catalog deployment.
+serviceId: ""
+model:
+  name: ""
+  localPath: ""         # Host directory containing the split weights tree.
+  gpus: ""              # Exactly two GPUs per pool Pod. Accepts 2 or "2".
+  gpuResource: ""       # Default nvidia.com/gpu
+schedulerName: ""
+priorityClassName: ""
+affinity: {}
+nodeSelector: {}
+tolerations: []
+runtimeClassName: ""
+
+sharedStorage:
+  mountPath: /data/phanmovie
+  create: true
+  existingClaim: ""     # An existing claim always wins, including on upgrade.
+  accessMode: ReadWriteMany
+  storageClass: ""
+  size: 500Gi
+
+# Optional standalone PostgreSQL is exclusive with a URL or existing Secret.
+# Otherwise, with create=true, precedence is url, existingSecret, then fromSecret.
+# The URL and existing Secret modes use an already provisioned PostgreSQL database.
+database:
+  url: ""                # Prefer a Secret for real credentials.
+  create: true           # Manage the DSN Secret. If false, supply existingSecret.
+  existingSecret: ""     # In the release namespace. Contains a full PostgreSQL URL.
+  existingSecretKey: url
+  # Default CloudNativePG setup. The login role must match the password Secret.
+  fromSecret:
+    namespace: middleware
+    cluster: cnpg
+    name: cnpg-rw
+    host: ""            # Empty selects the cluster's read-write Service.
+    createDatabase: true # Only create a CNPG Database when database is empty.
+    passwordKey: password
+    user: phanmovie
+    port: 5432
+    database: ""        # Empty uses the per-release database name.
+  # Opt in for a single PostgreSQL instance in the release namespace.
+  standalone:
+    enabled: false
+    image:
+      repository: docker.io/library/postgres
+      tag: "16-bookworm"
+      pullPolicy: IfNotPresent
+    storageClass: ""     # Empty selects the default RWO StorageClass.
+    size: 10Gi
+    nodeSelector: {}
+    tolerations: []
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 1Gi}
+
+runtime:
+  # Optional existing Secret for PHANMOVIE_INTERNAL_TOKEN only.
+  # Otherwise the chart generates and reuses a release-specific token.
+  existingSecret: ""
+  referenceWorkflow: dfr_msr
+  retentionHours: 24
+  drainSeconds: 30
+  # Shared by both containers. Put enhancer credentials in server.enhancerEnv.
+  extraEnv: []
+
+accessLog:
+  mode: legacy         # Use shard during migration, then collect after old writers exit.
+  # The collector inherits top-level scheduling defaults, independent of GPU pools.
+  schedulerName: ""
+  priorityClassName: ""
+  affinity: {}
+  nodeSelector: {}
+  tolerations: []
+  runtimeClassName: ""
+
+models:
+  # An existing PVC takes precedence over a host directory.
+  existingClaim: ""
+  hostPath: /data/models
+  mountPath: /mnt/models
+  # Paths relative to mountPath. Use "." for weights directly under mountPath.
+  root: LTX-2.5
+  msrLora: LTX-2.5-Multiple-Subject-Reference/LTX-2.5-Licon-MSR-V2.safetensors
+
+# Each enabled pool has a paired Server and Executor, even at zero replicas.
+# Individual pools may override models, executor scheduling, scaler and sloRequirement.
+pools:
+  ti2vid_two_stages: {enabled: true, replicaCount: 1}
+  msr_two_stages: {enabled: true, replicaCount: 1}
+  dfr_high_quality: {enabled: true, replicaCount: 1}
+  dfr_msr: {enabled: true, replicaCount: 1}
+
+server:
+  enabled: true
+  image:
+    repository: 4pdosc/phanmovie-server
+    tag: ""             # Empty uses Chart.appVersion.
+    pullPolicy: IfNotPresent
+  service: {port: 8000}
+  rollout:
+    maxSurge: 0
+    maxUnavailable: 1
+    progressDeadlineSeconds: 7200
+  config:
+    publicBaseUrl: ""   # Optional __ROUTE__ placeholder. Otherwise use modelRoute.url.
+  enhancerEnv: {}       # PHANMOVIE_ENHANCER_* to {value: ...} or {valueFrom: ...}
+  extraEnv: []
+  resources:
+    requests: {cpu: "1", memory: 2Gi}
+    limits: {memory: 8Gi}
+  schedulerName: ""
+  priorityClassName: ""
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  runtimeClassName: ""
+  podAnnotations: {}
+
+executor:
+  image:
+    repository: 4pdosc/phanmovie-executor
+    tag: ""
+    pullPolicy: IfNotPresent
+  # A pool shares one Pod. Executor scheduling overrides server and global defaults.
+  schedulerName: ""
+  priorityClassName: ""
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  runtimeClassName: ""
+  # Size requests.memory for the process and its expected /dev/shm use together.
+  # shmSize caps the volume. It does not reserve additional node memory.
+  shmSize: 16Gi
+  extraEnv: []
+  resources:
+    requests: {cpu: "8", memory: 64Gi}
+    limits: {nvidia.com/gpu: 2}
+
+router:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: 4pdosc/phanmovie-router
+    tag: ""
+    pullPolicy: IfNotPresent
+  # Only for server.enabled=false, e.g. {ti2vid_two_stages: ["http://pool:8000"]}
+  poolUrls: {}
+  service: {type: ClusterIP, port: 8080, nodePort: null, annotations: {}}
+  extraEnv: []
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 1Gi}
+  schedulerName: ""
+  priorityClassName: ""
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  runtimeClassName: ""
+  podAnnotations: {}
+
+serviceMonitor:
+  enabled: false
+  path: /metrics
+  interval: 30s
+  scrapeTimeout: ""
+  namespace: ""
+  labels: {}
+  relabelings: []
+  metricRelabelings: []
+
+modelRoute:
+  enabled: false
+  apiGroup: routing.modelsphere.dev
+  route: ""           # Defaults to the Helm release name.
+  nginx:
+    route: ""           # nginx.route > serviceId > route > release name
+    service: ""
+    selector: ""
+    outputConfigMap: ""
+  url: ""
+  openrestyService: ""  # Legacy fallback for nginx.service
+  outputConfigMap: ""   # Legacy fallback for nginx.outputConfigMap
+  values:
+    max_body_size: 32m
+    proxy_timeout: 3600s
+
+# Custom decision server. Each pool may independently override these settings.
+scaler:
+  enabled: false
+  serverAddress: http://decision-gen.llm-scaler.svc:80
+  serverHeaders: {}
+  minReplicas: 1
+  maxReplicas: 200
+  syncPeriodSeconds: 10
+  retryPeriodSeconds: 10
+  deferTimeoutSeconds: 600
+  customProvider: {path: /decisions, namespace: ""}
+  scaleDown:
+    behavior: None
+    stabilizationWindowSeconds: 300
+
+sloRequirement:
+  enabled: false
+  priority: 10
+  minReplicas: 1
+  maxReplicas: null     # No maximumDeployment means the decision server leaves this pool unmanaged.
+  queue:
+    maxDepth: 1
+    holdWhileExecuting: true
+    promql: ""          # Empty uses Phanmovie queue metrics. __SCOPE__ expands to pool labels.
+  annotations: {}
+
+# Compatibility with the original per-pool Prometheus and JobSLO options.
+autoscaling:
+  provider: Prometheus
+  prometheusURL: ""
+  decisionURL: ""
+
+# Generic catalog keys. Phanmovie has no CART tier or compile cache.
+cart:
+  enabled: false

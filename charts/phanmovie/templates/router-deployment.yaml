@@ -1,0 +1,65 @@
+{{- /* Validate the whole release even when the Router is disabled. */ -}}
+{{- include "phanmovie.validate" . -}}
+{{- if .Values.router.enabled }}
+{{- $labels := include "phanmovie.workloadLabels" (dict "root" . "component" "router") -}}
+{{- $name := printf "%s-router" (include "phanmovie.name" .) -}}
+{{- $selector := include "phanmovie.selector" (dict "root" . "component" "router") -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+  {{- with .Values.router.service.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.router.service.type }}
+  selector: {{- $selector | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.router.service.port }}
+      targetPort: http
+      {{- with .Values.router.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  replicas: {{ .Values.router.replicas | default .Values.router.replicaCount }}
+  selector:
+    matchLabels: {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- $labels | nindent 8 }}
+      {{- with .Values.router.podAnnotations }}
+      annotations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      {{- with include "phanmovie.scheduling" (dict "root" . "component" .Values.router) }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      containers:
+        - name: router
+          {{- include "phanmovie.containerImage" (dict "root" $ "component" "router") | nindent 10 }}
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            {{- include "phanmovie.workflowDefaults" . | nindent 12 }}
+            - name: PHANMOVIE_ROUTER_POOLS
+              value: {{ include "phanmovie.routes" . | quote }}
+            {{- with .Values.router.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            tcpSocket: {port: http}
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 20
+          resources: {{- toYaml .Values.router.resources | nindent 12 }}
+{{- end }}

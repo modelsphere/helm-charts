@@ -1,0 +1,14 @@
+.git/
+.DS_Store
+*.tmp
+*.bak
+*.local.yaml
+*.secret.yaml
+values-*.yaml
+.env
+*.env
+*.key
+*.pem
+__pycache__/
+tests/
+.pytest_cache/

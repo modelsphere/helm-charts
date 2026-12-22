@@ -1,0 +1,84 @@
+{{- if and .Values.server.enabled (eq (include "phanmovie.databaseSource" .) "standalone") }}
+{{- $pg := .Values.database.standalone }}
+{{- $name := printf "%s-postgres" (include "phanmovie.name" .) }}
+{{- $ctx := dict "root" . "component" "postgres" }}
+{{- $selector := include "phanmovie.selector" $ctx }}
+{{- $labels := include "phanmovie.workloadLabels" $ctx }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  clusterIP: None
+  selector: {{- $selector | nindent 4 }}
+  ports:
+    - {name: postgres, port: 5432, targetPort: postgres}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  serviceName: {{ $name }}
+  replicas: 1
+  selector:
+    matchLabels: {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- $labels | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pg.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pg.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: postgres
+          image: {{ printf "%s:%s" $pg.image.repository (required "database.standalone.image.tag is required" $pg.image.tag) | quote }}
+          imagePullPolicy: {{ $pg.image.pullPolicy }}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: POSTGRES_PASSWORD_FILE, value: /run/pg-bootstrap/admin-password}
+            - name: PHANMOVIE_APP_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $name }}-auth, key: app-password}
+          resources: {{- toYaml $pg.resources | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, phanmovie, -d, phanmovie]
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: bootstrap, mountPath: /run/pg-bootstrap, readOnly: true}
+            - {name: initdb, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - name: bootstrap
+          secret:
+            secretName: {{ $name }}-auth
+            items: [{key: admin-password, path: admin-password}]
+        - name: initdb
+          secret:
+            secretName: {{ $name }}-auth
+            items: [{key: init.sql, path: init.sql}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $pg.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests: {storage: {{ $pg.size | quote }}}
+{{- end }}

@@ -1,0 +1,99 @@
+suite: Swiss engine values and routing
+release:
+  name: movie
+  namespace: video
+tests:
+  - it: selects engine Pods with the Swiss app label without modifying immutable selectors
+    templates: [templates/server-deployment.yaml]
+    documentSelector: {path: kind, value: Deployment, matchMany: true}
+    set:
+      model.localPath: /mnt/video
+      model.gpus: "2"
+      model.gpuResource: example.com/gpu
+      priorityClassName: batch
+      schedulerName: custom
+      cart.enabled: false
+      image.repository: ignored
+      cache.enabled: false
+      modelRoute.monitor.outputConfigMap: gw/monitor
+    asserts:
+      - equal: {path: spec.template.metadata.labels.app, value: movie-phanmovie}
+      - notExists: {path: spec.selector.matchLabels.app}
+      - equal: {path: spec.template.spec.schedulerName, value: custom}
+      - equal: {path: spec.template.spec.priorityClassName, value: batch}
+      - contains:
+          path: spec.template.spec.volumes
+          content: {name: models, hostPath: {path: /mnt/video, type: Directory}}
+      - equal: {path: 'spec.template.spec.containers[1].resources.limits["example.com/gpu"]', value: 2}
+      - notExists: {path: 'spec.template.spec.containers[1].resources.limits["nvidia.com/gpu"]'}
+
+  - it: renders router.replicaCount
+    templates: [templates/router-deployment.yaml]
+    documentSelector: {path: kind, value: Deployment}
+    set:
+      router.replicaCount: 3
+    asserts:
+      - equal: {path: spec.replicas, value: 3}
+
+  - it: routes to the configured serviceId through an nginx selector
+    templates: [templates/modelroute.yaml]
+    set:
+      serviceId: test-route
+      modelRoute.enabled: true
+      modelRoute.nginx.selector: "app=proxy"
+      modelRoute.nginx.outputConfigMap: gw/routes
+    asserts:
+      - equal: {path: metadata.name, value: test-route}
+      - equal: {path: spec.nginx.route, value: test-route}
+      - equal: {path: spec.nginx.selector, value: "app=proxy"}
+      - notExists: {path: spec.nginx.service}
+      - equal: {path: spec.discovery.service, value: video/movie-router}
+
+  - it: one pool can run without a router
+    templates: [templates/modelroute.yaml]
+    set:
+      router.enabled: false
+      pools.msr_two_stages.enabled: false
+      pools.dfr_high_quality.enabled: false
+      pools.dfr_msr.enabled: false
+      server.service.port: 8800
+      modelRoute.enabled: true
+      modelRoute.nginx.service: gw/proxy
+      modelRoute.nginx.outputConfigMap: gw/routes
+    asserts:
+      - equal: {path: spec.discovery.service, value: video/movie-ti2vid-two-stages}
+      - equal: {path: spec.discovery.port, value: 8800}
+
+  - it: autoscaling starts at each pool minimum and preserves a live replica count
+    templates: [templates/server-deployment.yaml]
+    set:
+      scaler.enabled: true
+      scaler.minReplicas: 2
+      pools.dfr_msr.scaler.minReplicas: 3
+    kubernetesProvider:
+      scheme:
+        "apps/v1/Deployment":
+          gvr: {group: apps, version: v1, resource: deployments}
+          namespaced: true
+      objects:
+        - kind: Deployment
+          apiVersion: apps/v1
+          metadata: {namespace: video, name: movie-ti2vid-two-stages}
+          spec: {replicas: "6"}  # The mock provider cannot deep-copy Go int values.
+    asserts:
+      - equal: {path: spec.replicas, value: 3}
+        documentSelector: {path: 'spec.template.metadata.labels["phanmovie.io/pool"]', value: dfr_msr}
+      - equal: {path: spec.replicas, value: 6}
+        documentSelector: {path: 'spec.template.metadata.labels["phanmovie.io/pool"]', value: ti2vid_two_stages}
+
+  - it: per-pool overrides can opt out of both global autoscaling resources
+    templates: [templates/autoscaling.yaml]
+    set:
+      serviceMonitor.enabled: true
+      scaler.enabled: true
+      sloRequirement.enabled: true
+      sloRequirement.maxReplicas: 3
+      pools.dfr_msr.scaler.enabled: false
+      pools.dfr_msr.sloRequirement.enabled: false
+    asserts:
+      - hasDocuments: {count: 6}

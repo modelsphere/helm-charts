@@ -1,0 +1,15 @@
+# One text/image-to-video pool on two GPUs. Add site settings in a second file.
+# The default database source remains CloudNativePG.
+pools:
+  ti2vid_two_stages: {enabled: true, replicaCount: 1}
+  msr_two_stages: {enabled: false}
+  dfr_high_quality: {enabled: false}
+  dfr_msr: {enabled: false}
+
+sharedStorage:
+  size: 50Gi
+
+runtime:
+  referenceWorkflow: msr_two_stages
+  extraEnv:
+    - {name: PHANMOVIE_PREPARE_WORKERS, value: "2"}

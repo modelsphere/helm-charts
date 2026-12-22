@@ -1,0 +1,101 @@
+{{- if .Values.server.enabled }}
+{{- range $pool, $config := include "phanmovie.enabledPools" . | fromJson }}
+{{- $resolved := include "phanmovie.scaling" (dict "root" $ "pool" $pool "config" $config) | fromJson }}
+{{- $scaler := $resolved.scaler }}
+{{- $slo := $resolved.slo }}
+{{- $name := include "phanmovie.poolName" (dict "root" $ "pool" $pool) }}
+{{- $labels := include "phanmovie.workloadLabels" (dict "root" $ "pool" $pool "component" "pool") }}
+{{- $selector := printf "namespace=%q,service=%q,pool=%q" $.Release.Namespace $name $pool }}
+{{- if $slo.enabled }}
+{{- $depth := $slo.queue.maxDepth | default 1 | int }}
+{{- $executing := printf "max(phanmovie_pool_executing_jobs{%s})" $selector }}
+{{- $ready := printf "max(phanmovie_pool_ready_jobs{%s})" $selector }}
+{{- $jobs := printf "(%s + %s)" $ready $executing }}
+{{- /* Keep a partial backlog visible. Losing both metrics must not report an idle queue. */}}
+{{- $observed := printf "(%s or %s or %s)" $jobs $ready $executing }}
+---
+apiVersion: inference.modelsphere.dev/v1alpha1
+kind: JobSLORequirement
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- $labels | nindent 4 }}
+  {{- with $slo.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  serviceId: {{ $name }}
+  priority: {{ $slo.priority }}
+  minimumDeployment: {type: replica, value: {{ $slo.minReplicas }}}
+  {{- with $slo.maxReplicas }}
+  maximumDeployment: {type: replica, value: {{ . }}}
+  {{- end }}
+  queue:
+    maxDepth: {{ $depth }}
+    {{- if $slo.queue.promql }}
+    promql: {{ replace "__SCOPE__" $selector $slo.queue.promql | quote }}
+    {{- else if and $slo.maxReplicas $slo.queue.holdWhileExecuting }}
+    {{- $deployment := printf "namespace=%q,deployment=%q" $.Release.Namespace $name }}
+    {{- $capacity := printf "((max(kube_deployment_spec_replicas{%s}) or (max(kube_deployment_status_replicas_ready{%s}) > 0)) * %d)" $deployment $deployment $depth }}
+    {{- /* Zero is only a comparison threshold. Without either replica metric,
+           pass through positive demand and require both job gauges for idle. */}}
+    promql: >-
+      ({{ $observed }} > ({{ $capacity }} or vector(0)))
+      or ({{ $jobs }} and ({{ $executing }} == 0))
+      or {{ $capacity }}
+    {{- else }}
+    promql: {{ $observed | quote }}
+    {{- end }}
+{{- end }}
+{{- if $scaler.enabled }}
+---
+apiVersion: autoscaling.modelsphere.dev/v1alpha1
+kind: LLMScaler
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $scaler.minReplicas }}
+  maxReplicas: {{ $scaler.maxReplicas }}
+  serverAddress: {{ required "scaler.serverAddress is required" $scaler.serverAddress | quote }}
+  {{- with $scaler.serverHeaders }}
+  serverHeaders: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with $scaler.syncPeriodSeconds }}
+  syncPeriodSeconds: {{ . }}
+  {{- end }}
+  {{- with $scaler.retryPeriodSeconds }}
+  retryPeriodSeconds: {{ . }}
+  {{- end }}
+  {{- with $scaler.deferTimeoutSeconds }}
+  deferTimeoutSeconds: {{ . }}
+  {{- end }}
+  scaleDown: {{- toYaml $scaler.scaleDown | nindent 4 }}
+  {{- if $resolved.prometheus }}
+  metricProvider: Prometheus
+  metrics:
+    - name: ready-jobs-per-replica
+      query: >-
+        max(phanmovie_pool_ready_jobs{ {{- $selector -}} })
+        / clamp_min(max(kube_deployment_status_replicas_ready{namespace={{ $.Release.Namespace | quote }},deployment={{ $name | quote }}}), 1)
+      target: {{ $scaler.readyJobsPerReplica | quote }}
+    - name: executing-jobs-hold
+      query: >-
+        max(phanmovie_pool_executing_jobs{ {{- $selector -}} }) > bool 0
+      target: "1"
+  {{- else }}
+  {{- $provider := $scaler.customProvider | default dict }}
+  metricProvider: Custom
+  customProvider:
+    namespace: {{ $provider.namespace | default $.Release.Namespace | quote }}
+    serviceId: {{ $name | quote }}
+    path: {{ $provider.path | default "/decisions" | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

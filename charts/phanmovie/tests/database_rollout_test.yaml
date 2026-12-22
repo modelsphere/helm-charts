@@ -1,0 +1,52 @@
+# Synthetic snapshots of a CNPG password Secret and the resulting DSN digests.
+suite: Pool rollouts on CloudNativePG password rotation
+release: {name: movie, namespace: video}
+templates: [templates/server-deployment.yaml]
+kubernetesProvider:
+  scheme:
+    "v1/Secret":
+      gvr: {version: v1, resource: secrets}
+      namespaced: true
+  objects:
+    - apiVersion: v1
+      kind: Secret
+      metadata: {name: before, namespace: middleware, resourceVersion: "1"}
+      data: {password: "dGVzdA=="}
+    - apiVersion: v1
+      kind: Secret
+      metadata: {name: relabeled, namespace: middleware, resourceVersion: "2"}
+      data: {password: "dGVzdA=="}
+    - apiVersion: v1
+      kind: Secret
+      metadata: {name: rotated, namespace: middleware, resourceVersion: "3"}
+      data: {password: "cm90YXRlZA=="}
+tests:
+  - it: uses the SHA-256 of the rendered connection URL for all pools
+    documentSelector: {path: kind, value: Deployment, matchMany: true}
+    set:
+      database.fromSecret.name: before
+      database.fromSecret.database: video
+    asserts:
+      - equal:
+          path: 'spec.template.metadata.annotations["phanmovie.io/database"]'
+          value: "f55c1476f594f70dcc9591e6971e0b6b962512fbb9e54a22b11ee2ad95c0ac6b"
+
+  - it: keeps the same revision after a metadata-only change
+    documentSelector: {path: kind, value: Deployment, matchMany: true}
+    set:
+      database.fromSecret.name: relabeled
+      database.fromSecret.database: video
+    asserts:
+      - equal:
+          path: 'spec.template.metadata.annotations["phanmovie.io/database"]'
+          value: "f55c1476f594f70dcc9591e6971e0b6b962512fbb9e54a22b11ee2ad95c0ac6b"
+
+  - it: changes the revision after password rotation
+    documentSelector: {path: kind, value: Deployment, matchMany: true}
+    set:
+      database.fromSecret.name: rotated
+      database.fromSecret.database: video
+    asserts:
+      - equal:
+          path: 'spec.template.metadata.annotations["phanmovie.io/database"]'
+          value: "2ea9b96582880ad1d95b1a811da9ff7387fe575f57dcd59084543f330243ad56"
