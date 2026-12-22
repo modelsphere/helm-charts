@@ -192,7 +192,7 @@ phanmovie.io/pool: {{ . | quote }}
 {{- if and $v.server.enabled (not $v.sharedStorage.create) (not $v.sharedStorage.existingClaim) -}}
 {{- fail "sharedStorage.create=false requires sharedStorage.existingClaim" -}}
 {{- end -}}
-{{- if and $v.server.enabled (eq (include "phanmovie.databaseSource" .) "fromSecret") (.Capabilities.APIVersions.Has "v1/Secret") -}}
+{{- if and $v.server.enabled (eq (include "phanmovie.databaseSource" .) "fromSecret") $v.strictClusterChecks -}}
 {{- $f := $v.database.fromSecret -}}
 {{- if and (dig "createDatabase" true $f) (not $f.database) (not (.Capabilities.APIVersions.Has "postgresql.cnpg.io/v1/Database")) -}}
 {{- fail "install the CloudNativePG Database CRD before deploying Phanmovie" -}}

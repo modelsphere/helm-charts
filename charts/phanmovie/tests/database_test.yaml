@@ -63,9 +63,17 @@ tests:
       - notExists: {path: data.PHANMOVIE_INTERNAL_TOKEN}
       - matchRegex: {path: data.url, decodeBase64: true, pattern: '/existing$'}
 
-  - it: fails a connected install if the CNPG Secret does not exist
-    capabilities:
-      apiVersions: ["v1/Secret", "postgresql.cnpg.io/v1/Database"]
+  - it: rejects a missing CNPG password Secret when strict checks are enabled
+    release: {name: fresh}
+    set:
+      strictClusterChecks: true
+      database.fromSecret.name: absent
+    template: templates/db-secret.yaml
+    asserts:
+      - failedTemplate: {errorPattern: 'CloudNativePG password Secret middleware/absent not found'}
+
+  - it: refuses to drop the existing release Secret on upgrade if its source is missing
+    release: {upgrade: true}
     set:
       database.fromSecret.name: absent
     template: templates/db-secret.yaml

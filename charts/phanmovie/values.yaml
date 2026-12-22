@@ -2,6 +2,10 @@ nameOverride: ""
 fullnameOverride: ""
 imagePullSecrets: []
 
+# Enable for connected Helm installs and upgrades. Offline renderers cannot
+# read the CNPG password Secret, even when supplied with cluster API versions.
+strictClusterChecks: false
+
 # Values written by a Swiss catalog deployment.
 serviceId: ""
 model:

@@ -13,7 +13,6 @@
 {{- $jobs := printf "(%s + %s)" $ready $executing }}
 {{- /* Keep a partial backlog visible. Losing both metrics must not report an idle queue. */}}
 {{- $observed := printf "(%s or %s or %s)" $jobs $ready $executing }}
-{{- $capacity := printf "((max(kube_deployment_spec_replicas{namespace=%q,deployment=%q}) or vector(%d)) * %d)" $.Release.Namespace $name (int $slo.maxReplicas) $depth }}
 ---
 apiVersion: inference.modelsphere.dev/v1alpha1
 kind: JobSLORequirement
@@ -36,8 +35,12 @@ spec:
     {{- if $slo.queue.promql }}
     promql: {{ replace "__SCOPE__" $selector $slo.queue.promql | quote }}
     {{- else if and $slo.maxReplicas $slo.queue.holdWhileExecuting }}
+    {{- $deployment := printf "namespace=%q,deployment=%q" $.Release.Namespace $name }}
+    {{- $capacity := printf "((max(kube_deployment_spec_replicas{%s}) or (max(kube_deployment_status_replicas_ready{%s}) > 0)) * %d)" $deployment $deployment $depth }}
+    {{- /* Zero is only a comparison threshold. Without either replica metric,
+           pass through positive demand and require both job gauges for idle. */}}
     promql: >-
-      ({{ $observed }} > {{ $capacity }})
+      ({{ $observed }} > ({{ $capacity }} or vector(0)))
       or ({{ $jobs }} and ({{ $executing }} == 0))
       or {{ $capacity }}
     {{- else }}

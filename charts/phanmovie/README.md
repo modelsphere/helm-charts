@@ -18,7 +18,7 @@ Client → Router ┬→ ti2vid_two_stages   Server + Executor × N
 
 | Resource | Requirement |
 | --- | --- |
-| Database | CloudNativePG (CNPG) by default, an existing PostgreSQL database, or an optional single PostgreSQL instance. See [Database](#database). |
+| Database | For the default CloudNativePG (CNPG) setup, provision the login role and its matching password Secret first. The chart can create the database only. Alternatives include an existing PostgreSQL database or a standalone instance. See [Database](#database). |
 | Storage | An RWX StorageClass or `sharedStorage.existingClaim`. The chart requests 500 GiB by default and marks the claim for retention on uninstall. |
 | Models | Stage the weights on each GPU node under `/data/models` or set `models.existingClaim` to a read-only model volume. The chart does not download weights. |
 | GPUs | Two GPUs per pool Pod, with a device plugin exposing `nvidia.com/gpu` or the resource selected by `model.gpuResource`. |
@@ -77,7 +77,7 @@ For a namespace-scoped account, use an existing namespace and omit `--create-nam
 chart=charts/phanmovie
 helm upgrade --install movie "$chart" -n video --create-namespace \
   -f "$chart/examples/single-pool.yaml" -f ../video.local.yaml \
-  --wait --timeout 30m
+  --set strictClusterChecks=true --wait --timeout 30m
 kubectl -n video get deployments,statefulsets,pods,svc,pvc
 kubectl -n video port-forward svc/movie-router 8080:8080
 ```
@@ -89,9 +89,33 @@ to verify the mounted weights. Model loading can happen on the first request.
 
 For local validation, run
 `helm lint --strict "$chart" -f "$chart/examples/single-pool.yaml" -f ../video.local.yaml`. Offline `helm template` cannot read
-live credentials. It generates fresh credentials for standalone mode and omits
-the connection Secret for a CNPG password lookup. Deploy with connected Helm so it
-can reuse credentials. Restrict access to rendered Secrets and Helm release history.
+live credentials. It generates fresh credentials for standalone mode. Restrict
+access to rendered Secrets and Helm release history.
+
+### Connected Helm and offline rendering
+
+Use `strictClusterChecks=true` with a connected Helm install, upgrade or
+`--dry-run=server` preview. This checks the required CNPG and ModelRoute APIs
+and fails when the configured CNPG password Secret cannot be read. The default
+is `false` so offline tools can supply partial API lists with `--api-versions`.
+API discovery alone cannot supply credentials.
+
+When the CNPG lookup returns no data, a non-strict preview omits the generated
+connection Secret. Pods need that Secret to start. A connected upgrade fails if
+the source disappears while the release Secret still exists. A password Secret
+with a mismatched username or missing password always fails validation.
+
+For Argo CD, provision the database and two Secrets in advance. In the release
+namespace, store the full database URL under `url` in the first Secret and a
+stable `PHANMOVIE_INTERNAL_TOKEN` in the second. Reference them in your site values
+to avoid cluster lookups for credentials and token changes on every render.
+
+```yaml
+database:
+  existingSecret: movie-postgres
+runtime:
+  existingSecret: movie-token
+```
 
 ## Database
 
@@ -161,8 +185,20 @@ With `database` empty and `createDatabase` enabled, the chart creates a
 [CNPG Database](https://cloudnative-pg.io/docs/current/declarative_database_management/)
 named `phanmovie_<namespace>_<release>_<hash>`, owned by the selected role. Long names
 are truncated before adding the hash. The reclaim policy is `retain`. Uninstalling
-removes the Database resource and keeps the data. Give each release its own database
-so its workers only claim its own tasks.
+removes the Database resource and keeps the data.
+
+#### Access across releases
+
+Separate database names keep each release's workers on its own task queue.
+PostgreSQL roles apply across the cluster. Releases using the same login share
+a trust boundary. The chart copies that role's credentials into each release's
+connection Secret. Anyone who can read one of those Secrets and reach PostgreSQL
+can use the role's permissions on every database it owns.
+
+For independent tenants, provision a distinct login and password Secret for each
+release. Set `database.fromSecret.user` and `database.fromSecret.name` accordingly,
+restrict database grants and limit Secret access. Changing these settings on an
+existing release requires a separate ownership and grants migration.
 
 ### Credentials and upgrades
 
@@ -255,11 +291,14 @@ kubectl -n video get deployment,llmscaler,jobslorequirement
   the live replica count. Select a fixed `replicaCount` when handing control back.
 - `queue.maxDepth` sets the target tasks per replica. With an upper bound and
   `queue.holdWhileExecuting` enabled, the default query holds capacity during
-  execution unless demand exceeds capacity. It falls back to the configured maximum
-  if replica metrics disappear. A partial backlog can trigger scale-up. The hold
-  policy waits for both job metrics before scaling down. With the direct queue
-  query, a single available metric contributes its count. When both are missing
-  the query returns no sample. `queue.promql` overrides the query and expands
+  execution unless demand exceeds capacity. Install kube-state-metrics for this
+  protection. The query uses `kube_deployment_spec_replicas` first, then a positive
+  `kube_deployment_status_replicas_ready` count for the same Deployment. Without
+  either count the query cannot hold current capacity. It reports visible positive
+  demand, returns zero only when both job gauges confirm idle, and otherwise
+  returns no sample. With the direct queue query, a single available metric
+  contributes its count. When both are missing the query returns no sample.
+  `queue.promql` overrides the query and expands
   `__SCOPE__` to the namespace, Service and pool labels.
 - Legacy `pools.<workflow>.autoscaling` supports `Prometheus` and `JobSLO`.
   Use only one configuration style per pool. The legacy offline preview omits
@@ -278,6 +317,16 @@ when multiple namespaces share a gateway.
 `server.config.publicBaseUrl` overrides the download origin and supports `__ROUTE__`.
 The older `modelRoute.openrestyService` and `modelRoute.outputConfigMap` are fallbacks.
 Configure authentication and access control before exposing the service.
+
+## Rolling updates
+
+Both containers receive the same drain timeout from `runtime.drainSeconds` or
+the pool's `preStopDrainSeconds`. On SIGTERM the Server scheduler stops claiming
+new tasks and keeps tracking its current attempt during the drain window. The
+Executor publishes `result.json` atomically on shared storage. If the scheduler
+exits before committing the result, another scheduler in the same pool can claim
+the task after the lease expires and commit the saved result to PostgreSQL.
+Keep the shared storage and database accessible across revisions.
 
 ## Schema upgrades and cleanup
 

@@ -470,35 +470,51 @@ def test_jobslo_queue_query(tmp_path):
     tests = []
     # A missing series is omitted entirely. Expected values are queue depths sent to decision-gen.
     cases = [
-        # ready, executing, desired replicas, queue depth at target 1, queue depth at target 3
-        (1, 1, 1, 2, 3),       # expand when one more job arrives during execution
-        (0, 1, 2, 2, 6),       # protect a long-running job
-        (0, 0, 2, 0, 0),       # empty, eligible for scale-down after stabilization
-        (3, 0, 1, 3, 3),       # backlog without running jobs
-        (None, 0, 2, 2, 6),    # partial or complete loss of job metrics
-        (0, None, 1, 1, 3),
-        (5, None, 2, 5, 6),    # a visible backlog can still trigger scale-up
-        (None, 3, 1, 3, 3),
-        (None, None, 2, 2, 6),
-        (None, None, None, 5, 15),  # desired replica metric also missing
+        # ready jobs, executing jobs, desired pods, ready pods, depths at targets 1 and 3
+        (1, 1, 1, None, 2, 3),      # expand when one more job arrives during execution
+        (0, 1, 2, None, 2, 6),      # protect a long-running job
+        (0, 0, 2, None, 0, 0),      # empty, eligible for scale-down after stabilization
+        (3, 0, 1, None, 3, 3),      # backlog without running jobs
+        (None, 0, 2, None, 2, 6),   # partial or complete loss of job metrics
+        (0, None, 1, None, 1, 3),
+        (5, None, 2, None, 5, 6),   # a visible backlog can still trigger scale-up
+        (None, 3, 1, None, 3, 3),
+        (None, None, 2, None, 2, 6),
+        (0, 1, 3, 2, 3, 9),         # prefer desired capacity during a rollout
+        (0, 1, None, 2, 2, 6),      # retain available capacity
+        (None, None, None, 2, 2, 6),
+        (0, 1, None, 0, 1, 1),      # no ready Pods, but a job is still running
+        (0, 1, None, None, 1, 1),   # one running job must not request the maximum
+        (0, 0, None, None, 0, 0),   # both job gauges confirm idle
+        (4, None, None, None, 4, 4),
+        (None, 0, None, None, None, None),  # missing data cannot establish idle
+        (None, None, None, None, None, None),
+        (None, None, None, 0, None, None),
     ]
-    for ready, executing, replicas, depth, deeper_depth in cases:
-        inputs = [series("phanmovie_pool_ready_jobs", other_pool, 99)]
+    for ready, executing, replicas, ready_replicas, depth, deeper_depth in cases:
+        inputs = [
+            series("phanmovie_pool_ready_jobs", other_pool, 99),
+            series("kube_deployment_status_replicas_ready", 'namespace="other",deployment="movie-msr-two-stages"', 99),
+        ]
         for metric, value in (("ready", ready), ("executing", executing)):
             if value is not None:
                 for pod in ("a", "b"):
                     inputs.append(series(f"phanmovie_pool_{metric}_jobs", f'{labels},pod="{pod}"', value))
+        deployment = f'namespace="video",deployment="{name}"'
         if replicas is not None:
-            inputs.append(series("kube_deployment_spec_replicas", f'namespace="video",deployment="{name}"', replicas))
+            inputs.append(series("kube_deployment_spec_replicas", deployment, replicas))
+        if ready_replicas is not None:
+            inputs.append(series("kube_deployment_status_replicas_ready", deployment, ready_replicas))
         observed = [v for v in (ready, executing) if v is not None]
         tests.append({
-            "name": f"ready={ready}, executing={executing}, replicas={replicas}",
+            "name": f"ready={ready}, executing={executing}, desired={replicas}, ready replicas={ready_replicas}",
             "input_series": inputs,
             "promql_expr_test": [
                 {"expr": direct, "eval_time": "0m",
                  "exp_samples": [{"labels": "{}", "value": sum(observed)}] if observed else []},
             ] + [
-                {"expr": expr, "eval_time": "0m", "exp_samples": [{"labels": "{}", "value": expected}]}
+                {"expr": expr, "eval_time": "0m",
+                 "exp_samples": [{"labels": "{}", "value": expected}] if expected is not None else []}
                 for expr, expected in ((query, depth), (deeper, deeper_depth))
             ],
         })
@@ -524,7 +540,8 @@ def test_jobslo_can_use_capacity_guard_or_direct_queue():
     assert scaler["metricProvider"] == "Custom"
     assert slo["maximumDeployment"]["value"] == scaler["maxReplicas"] == 3
     query = slo["queue"]["promql"]
-    assert "kube_deployment_spec_replicas" in query and "or vector(3)" in query
+    assert "kube_deployment_spec_replicas" in query
+    assert "kube_deployment_status_replicas_ready" in query and "or vector(3)" not in query
     values["pools"]["ti2vid_two_stages"]["sloRequirement"]["queue"]["holdWhileExecuting"] = False
     query = resources(values)["JobSLORequirement", name]["spec"]["queue"]["promql"]
     assert "kube_deployment_spec_replicas" not in query
@@ -695,13 +712,48 @@ def test_model_storage_precedence_and_names():
             assert "hostPath" not in volume
 
 
+@pytest.mark.parametrize("extra", [[], ["--api-versions", "postgresql.cnpg.io/v1/Database"]])
+def test_offline_discovery_cannot_supply_cnpg_credentials(extra):
+    result = subprocess.run(
+        ["helm", "template", "movie", str(CHART), "--api-versions", "v1/Secret", *extra],
+        text=True, capture_output=True, check=True,
+    )
+    docs = list(yaml.safe_load_all(result.stdout))
+    assert any(d["kind"] == "Database" for d in docs)
+    assert not any(d["kind"] == "Secret" for d in docs)
+
+
+def test_gitops_can_use_preprovisioned_secrets_with_partial_api_discovery():
+    values = {
+        "database": {"existingSecret": "my-db"},
+        "runtime": {"existingSecret": "my-token"},
+        "modelRoute": {"enabled": True, "nginx": {"service": "gateway/video", "outputConfigMap": "gateway/routes"}},
+    }
+    args = ["helm", "template", "movie", str(CHART), "--api-versions", "v1/Secret", "-f", "-"]
+    result = subprocess.run(args, input=json.dumps(values), capture_output=True, text=True, check=True)
+    docs = list(yaml.safe_load_all(result.stdout))
+    assert any(d["kind"] == "ModelRoute" for d in docs)
+    assert not any(d["kind"] in ("Database", "Secret") for d in docs)
+    pools = [d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] != "movie-router"]
+    assert len(pools) == len(WORKFLOWS)
+    for pool in pools:
+        for container in pool["spec"]["template"]["spec"]["containers"]:
+            env = {e["name"]: e for e in container["env"]}
+            assert env["PHANMOVIE_DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "my-db"
+            assert env["PHANMOVIE_INTERNAL_TOKEN"]["valueFrom"]["secretKeyRef"]["name"] == "my-token"
+
+    values["strictClusterChecks"] = True
+    result = subprocess.run(args, input=json.dumps(values), capture_output=True, text=True)
+    assert result.returncode and "does not serve the selected ModelRoute API group" in result.stderr
+
+
 @pytest.mark.parametrize(("database", "message"), [
     ("", "CloudNativePG Database CRD"),
     ("existing", "requires a CloudNativePG cluster"),
 ])
-def test_connected_install_requires_cnpg(database, message):
+def test_strict_cluster_checks_require_cnpg(database, message):
     result = subprocess.run(
-        ["helm", "template", "movie", str(CHART), "--api-versions", "v1/Secret",
+        ["helm", "template", "movie", str(CHART), "--set", "strictClusterChecks=true",
          "--set-string", f"database.fromSecret.database={database}"],
         text=True, capture_output=True, check=False,
     )

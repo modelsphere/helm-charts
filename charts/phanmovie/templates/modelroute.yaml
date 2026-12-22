@@ -4,7 +4,7 @@
 {{- $service := $mr.nginx.service | default $mr.openrestyService }}
 {{- $configMap := $mr.nginx.outputConfigMap | default $mr.outputConfigMap }}
 {{- if not (or $service $mr.nginx.selector) }}{{ fail "set modelRoute.nginx.service or modelRoute.nginx.selector" }}{{ end }}
-{{- if and (.Capabilities.APIVersions.Has "v1/Secret") (not (.Capabilities.APIVersions.Has (printf "%s/v1alpha1/ModelRoute" $mr.apiGroup))) }}
+{{- if and .Values.strictClusterChecks (not (.Capabilities.APIVersions.Has (printf "%s/v1alpha1/ModelRoute" $mr.apiGroup))) }}
 {{- fail "the cluster does not serve the selected ModelRoute API group" }}
 {{- end }}
 apiVersion: {{ $mr.apiGroup }}/v1alpha1

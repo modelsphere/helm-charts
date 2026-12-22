@@ -4,6 +4,10 @@ Phanmovie ({{ .Chart.AppVersion }}) in {{ .Release.Namespace }}
 Pools: {{ include "phanmovie.enabledPools" . | fromJson | keys | sortAlpha | join ", " }}
 {{- if eq (include "phanmovie.databaseSource" .) "fromSecret" }}
 Database: {{ include "phanmovie.databaseName" . }}
+{{- if not (include "phanmovie.cnpgUrl" .) }}
+WARNING: The CNPG source Secret was unavailable. No connection Secret was rendered.
+Check database.fromSecret and run a connected upgrade with --set strictClusterChecks=true.
+{{- end }}
 {{- else if eq (include "phanmovie.databaseSource" .) "standalone" }}
 PostgreSQL: {{ include "phanmovie.name" . }}-postgres (single instance)
 Back up the database and keep the PostgreSQL auth Secret with the retained data volume.
