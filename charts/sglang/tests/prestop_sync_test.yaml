@@ -1,0 +1,94 @@
+# Stage 1a of the preStop hook: the endpoint-sync wait. It was an unconditional
+# 5s sleep; #92's audit asked for 120 (matching the PD router's own preStop wait,
+# since routes needed 60-90s to notice a dropped pod) with the wait skipped when
+# the engine is hung or never served. pd-ds leaders keep a short wait of their
+# own so the fast-path router eviction is not delayed by the long sync window.
+suite: preStop endpoint sync wait
+release:
+  name: ci
+  namespace: ci
+set:
+  model.localPath: /models/x
+  modelRoute.nginx.outputConfigMap: ci/openresty-conf
+tests:
+  - it: single-node Deployment waits 120s by default, not the old 5s
+    template: templates/deployment.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if not skip_sync:\n        time\.sleep\(120\)'
+      - notMatchRegex:
+          path: spec.template.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if not skip_sync:\n        time\.sleep\(5\)'
+
+  - it: single-node Deployment honors endpointSyncSeconds overrides
+    template: templates/deployment.yaml
+    set:
+      lifecycle.preStop.endpointSyncSeconds: 30
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if not skip_sync:\n        time\.sleep\(30\)'
+
+  - it: sync wait is gated on the hang-watcher verdict and on metrics being readable
+    template: templates/deployment.yaml
+    set:
+      hangWatcher.enabled: true
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if hung\(\):\n    log\("hang-watcher reports hung -- skipping endpoint sync wait"\)\n    skip_sync = True'
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'while inflight\(\) is None:'
+      - matchRegex:
+          path: spec.template.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'metrics unreadable for ~30s -- skipping endpoint sync wait'
+
+  - it: LWS leader waits 120s by default too
+    template: templates/lws.yaml
+    set:
+      lws.enabled: true
+    asserts:
+      - matchRegex:
+          path: spec.leaderWorkerTemplate.leaderTemplate.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if not skip_sync:\n        time\.sleep\(120\)'
+
+  - it: pd-ds leaders keep the short 5s wait
+    template: templates/pd-ds.yaml
+    documentSelector:
+      path: kind
+      value: DisaggregatedSet
+    set:
+      pd.enabled: true
+      rdma.enabled: true
+      scaler.enabled: false
+      pd.prefill.gpus: 8
+      pd.decode.gpus: 8
+    asserts:
+      - matchRegex:
+          path: spec.roles[0].spec.leaderWorkerTemplate.leaderTemplate.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if not skip_sync:\n        time\.sleep\(5\)'
+      - notMatchRegex:
+          path: spec.roles[0].spec.leaderWorkerTemplate.leaderTemplate.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if not skip_sync:\n        time\.sleep\(120\)'
+
+  - it: pd-ds leaders honor pdDsEndpointSyncSeconds, including 0
+    template: templates/pd-ds.yaml
+    documentSelector:
+      path: kind
+      value: DisaggregatedSet
+    set:
+      pd.enabled: true
+      rdma.enabled: true
+      scaler.enabled: false
+      pd.prefill.gpus: 8
+      pd.decode.gpus: 8
+      lifecycle.preStop.pdDsEndpointSyncSeconds: 0
+    asserts:
+      - matchRegex:
+          path: spec.roles[0].spec.leaderWorkerTemplate.leaderTemplate.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if not skip_sync:\n        time\.sleep\(0\)'
+      - notMatchRegex:
+          path: spec.roles[0].spec.leaderWorkerTemplate.leaderTemplate.spec.containers[?(@.name == "sglang")].lifecycle.preStop.exec.command[2]
+          pattern: 'if not skip_sync:\n        time\.sleep\(120\)'

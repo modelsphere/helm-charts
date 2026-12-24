@@ -1395,11 +1395,14 @@ exit $rc
 {{/*
   The preStop hook's drain script.
 
-  Stage 1a (endpointSyncSeconds) always waits: Kubernetes removes the pod from
-  the EndpointSlice and runs this hook at the SAME time, and the pod has no way
-  to observe that removal. Stage 1b then watches vLLM's own metrics and returns
-  as soon as the server goes idle, so a quiet pod shuts down in about
-  endpointSyncSeconds rather than always burning drainSeconds.
+  Stage 1a (endpointSyncSeconds) waits for the cluster to stop routing traffic
+  here: Kubernetes removes the pod from the EndpointSlice and runs this hook at
+  the SAME time, and the pod has no way to observe that removal. The wait is
+  skipped when the hang-watcher has already called the engine hung, or when
+  metrics stay unreadable for ~30s (nothing ever served here). Stage 1b then
+  watches vLLM's own metrics and returns as soon as the server goes idle, so a
+  quiet pod shuts down in about endpointSyncSeconds rather than always burning
+  drainSeconds.
 
   Two cases the loop has to tell apart, because both look like "no number":
 
@@ -1454,6 +1457,17 @@ exit $rc
 {{- $hwPort := .hwPort | default $root.Values.hangWatcher.port -}}
 {{- $pdDs := .pdDs | default false -}}
 {{- $pdRoleName := .pdRoleName | default "" -}}
+{{- /* Stage 1a wait: single-node Deployments and LWS leaders share
+       endpointSyncSeconds; pd-ds leaders keep their own short wait so the
+       fast-path router eviction below is not delayed by the long sync window
+       (see values.yaml). kindIs, not `default`, so an explicit 0 stays 0. */}}
+{{- $syncSecs := int $preStop.endpointSyncSeconds }}
+{{- if $pdDs }}
+{{- $syncSecs = 5 }}
+{{- if not (kindIs "invalid" $preStop.pdDsEndpointSyncSeconds) }}
+{{- $syncSecs = int $preStop.pdDsEndpointSyncSeconds }}
+{{- end }}
+{{- end }}
 import time, urllib.request, urllib.error{{ if or .kill $pdDs }}, os{{ end }}{{ if .kill }}, signal{{ end }}{{ if $pdDs }}, json, socket, urllib.parse{{ end }}
 
 METRICS = "http://127.0.0.1:{{ $httpPort }}/metrics"
@@ -1491,8 +1505,6 @@ def inflight():
     return total if found else None
 
 
-# Keep serving while the cluster takes this pod out of rotation, so no new requests are sent here.
-time.sleep({{ $preStop.endpointSyncSeconds }})
 {{- if $root.Values.hangWatcher.enabled }}
 
 
@@ -1509,6 +1521,30 @@ def hung():
     except Exception:
         return False        # sidecar unreachable -- say nothing, fall through to the drain
 {{- end }}
+
+
+# Keep serving while the cluster takes this pod out of rotation, so no new requests are sent here.
+# The wait is not unconditional: a hung engine has nothing that could drain, and a server whose
+# metrics never came up never had endpoints to stop receiving traffic, so neither should hold
+# its GPUs for the full window (120s by default -- see values.yaml).
+skip_sync = False
+{{- if $root.Values.hangWatcher.enabled }}
+if hung():
+    log("hang-watcher reports hung -- skipping endpoint sync wait")
+    skip_sync = True
+{{- end }}
+if not skip_sync:
+    # Same unreadable-metrics rule as the drain below: give a slow-starting
+    # server ~{{ $streakSecs }}s to answer, then treat silence as nothing to sync.
+    sync_deadline = time.monotonic() + {{ $streakSecs }}
+    while inflight() is None:
+        if time.monotonic() >= sync_deadline:
+            log("metrics unreadable for ~{{ $streakSecs }}s -- skipping endpoint sync wait")
+            skip_sync = True
+            break
+        time.sleep(min({{ $poll }}, max(0.0, sync_deadline - time.monotonic())))
+    if not skip_sync:
+        time.sleep({{ $syncSecs }})
 
 
 deadline = time.monotonic() + {{ $preStop.drainSeconds }}
@@ -1618,6 +1654,11 @@ if POD_IP and PD_SLICE:
         log(f"router eviction wait timed out after {ROUTER_WAIT_CAP}s; proceeding to drain")
 {{- end }}
 unreadable = 0
+if skip_sync:
+    # The sync wait above already sat out ~{{ $streakSecs }}s of unreadable metrics (a hung
+    # engine re-checks hung() first and breaks), so start the drain at the same
+    # verdict instead of waiting the streak out a second time.
+    unreadable = {{ $streak }}
 while time.monotonic() < deadline:
     {{- if $root.Values.hangWatcher.enabled }}
     # A hung engine's counters are frozen, not falling: they sit at whatever they were when it
