@@ -29,3 +29,11 @@ tests:
     set: {gatewayPlugins.extraAllowed: []}
     asserts:
       - failedTemplate: {errorMessage: "gatewayPlugins.extraAllowed is empty: name the plugins, or leave it at its default"}
+  - it: takes the defaults when the block is missing, as after --reuse-values
+    set: {gatewayPlugins: null}
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].args"}
+  - it: refuses a key left without a value
+    set: {gatewayPlugins: {managed: null}}
+    asserts:
+      - failedTemplate: {errorMessage: "gatewayPlugins.managed is empty: name the plugins, or leave it at its default"}

@@ -56,13 +56,17 @@ Usage: include "autoconfig.pluginNames" (list "managed" .Values.gatewayPlugins.m
 {{- $v -}}
 {{- end -}}
 
-{{/* Controller flags as a YAML list. A flag at its default is left out. */}}
+{{/*
+Controller flags as a YAML list. A flag at its default is left out. The whole gatewayPlugins
+block is absent after "helm upgrade --reuse-values" from an older chart: that is the default.
+*/}}
 {{- define "autoconfig.args" -}}
 {{- $args := list -}}
+{{- $gp := .Values.gatewayPlugins | default (dict "managed" "all" "extraAllowed" "any") -}}
 {{- if not .Values.leaderElection }}{{ $args = append $args "--leader-elect=false" }}{{ end -}}
-{{- $managed := include "autoconfig.pluginNames" (list "managed" .Values.gatewayPlugins.managed) -}}
+{{- $managed := include "autoconfig.pluginNames" (list "managed" $gp.managed) -}}
 {{- if ne $managed "all" }}{{ $args = append $args (printf "--managed-plugins=%s" $managed) }}{{ end -}}
-{{- $extra := include "autoconfig.pluginNames" (list "extraAllowed" .Values.gatewayPlugins.extraAllowed) -}}
+{{- $extra := include "autoconfig.pluginNames" (list "extraAllowed" $gp.extraAllowed) -}}
 {{- if ne $extra "any" }}{{ $args = append $args (printf "--extra-plugins-allowed=%s" $extra) }}{{ end -}}
 {{- if $args }}{{ toYaml $args }}{{ end -}}
 {{- end -}}
