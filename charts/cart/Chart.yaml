@@ -6,6 +6,6 @@ sources:
   - https://github.com/modelsphere/helm-charts
   - https://github.com/modelsphere/cache_aware_router
 type: application
-version: 0.2.5
-appVersion: "0.6.6"
+version: 0.2.6
+appVersion: "0.6.7"
 keywords: [cache-aware-router, routing, autoconfig]
