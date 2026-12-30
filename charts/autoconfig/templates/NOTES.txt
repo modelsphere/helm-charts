@@ -51,7 +51,7 @@ autoconfig controller 已部署到 namespace「{{ .Release.Namespace }}」。
     kubectl apply --server-side --force-conflicts \
       -f autoconfig/crds/                                    # 2) 先装 CRD
     kubectl get crd modelfleets.routing.modelsphere.dev -o yaml \
-      | grep externalRoute:                                  # 3) the CRD really upgraded
+      | grep appliedGatewayNamespaces:                                  # 3) the CRD really upgraded
     helm upgrade {{ .Release.Name }} <repo>/autoconfig -n {{ .Release.Namespace }}  # 4) 再升级
   `--force-conflicts` 不能省:crds/ 第一次是 helm 装的,`.spec.versions` 归它的 field
   manager,不带这个 flag 第 2 步会 `conflict with "helm"` 直接失败。失败了还接着做第 4 步,
