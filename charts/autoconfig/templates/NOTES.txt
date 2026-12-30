@@ -50,11 +50,13 @@ autoconfig controller 已部署到 namespace「{{ .Release.Namespace }}」。
     helm pull <repo>/autoconfig --version <ver> --untar      # 1) 取到 crds/
     kubectl apply --server-side --force-conflicts \
       -f autoconfig/crds/                                    # 2) 先装 CRD
-    kubectl explain modelfleet.spec.gateway.externalRoute    # 3) the CRD really upgraded
+    kubectl get crd modelfleets.routing.modelsphere.dev -o yaml \
+      | grep externalRoute:                                  # 3) the CRD really upgraded
     helm upgrade {{ .Release.Name }} <repo>/autoconfig -n {{ .Release.Namespace }}  # 4) 再升级
   `--force-conflicts` 不能省:crds/ 第一次是 helm 装的,`.spec.versions` 归它的 field
   manager,不带这个 flag 第 2 步会 `conflict with "helm"` 直接失败。失败了还接着做第 4 步,
-  正好掉进这段警告要避开的窗口。第 3 步报 `field ... does not exist` 就是第 2 步没生效,别往下走。
+  正好掉进这段警告要避开的窗口。If step 3 prints nothing, step 2 did not take effect: stop there.
+  (`kubectl explain` is not a check here: it lags behind the CRD for some seconds.)
   controller 里有看门狗(cmd/main.go,启动时没看到 APIConsumer 就每分钟探一次):CRD 事后
   出现时它让进程退出,靠 Deployment 重启把判定重做一次 —— 看 pod 的 RESTARTS 和
   「APIConsumer CRD has appeared」日志。所以漏了也会自愈,但中间那段时间网关是拒绝服务的。
