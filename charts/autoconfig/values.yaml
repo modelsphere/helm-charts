@@ -10,6 +10,20 @@ image:
 replicas: 2            # 主备 HA:leader 选举保证只有一个在 reconcile,另一个热备,leader 挂了秒接管
 leaderElection: true   # 默认开;replicas>1 时生效(单副本时无害)
 
+# Which gateway plugins this install owns. The defaults are a gateway this controller owns end
+# to end. On a Higress gateway that belongs to a platform team, name only what is yours, e.g.
+#   gatewayPlugins:
+#     managed: [ai-backend-router, ai-stream-guard]
+#     extraAllowed: none
+# Narrowing "managed" needs the ModelFleet CRD of this version, and helm upgrade does not
+# update CRDs (see NOTES).
+gatewayPlugins:
+  # "all", or the built-in plugins to write rules for. Must include ai-backend-router.
+  # Without key-auth, each ModelFleet has to name the platform's route in gateway.externalRoute.
+  managed: all
+  # What a ModelFleet may put in gateway.extraPlugins: "any", "none", or a list of plugin names.
+  extraAllowed: any
+
 resources:
   requests: { cpu: 50m, memory: 64Mi }
   limits: { cpu: 500m, memory: 256Mi }

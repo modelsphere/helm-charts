@@ -1,0 +1,31 @@
+suite: controller flags
+templates: [templates/deployment.yaml]
+tests:
+  - it: passes no flag at the defaults
+    asserts:
+      - notExists: {path: "spec.template.spec.containers[0].args"}
+  - it: joins a list, and keeps leaderElection
+    set:
+      leaderElection: false
+      gatewayPlugins: {managed: [ai-backend-router, ai-stream-guard], extraAllowed: none}
+    asserts:
+      - equal:
+          path: "spec.template.spec.containers[0].args"
+          value:
+            - --leader-elect=false
+            - --managed-plugins=ai-backend-router,ai-stream-guard
+            - --extra-plugins-allowed=none
+  - it: takes a comma-separated string
+    set: {gatewayPlugins.managed: "ai-backend-router, key-auth"}
+    asserts:
+      - equal:
+          path: "spec.template.spec.containers[0].args"
+          value: ["--managed-plugins=ai-backend-router,key-auth"]
+  - it: refuses an empty string rather than reading it as the default
+    set: {gatewayPlugins.managed: ""}
+    asserts:
+      - failedTemplate: {errorMessage: "gatewayPlugins.managed is empty: name the plugins, or leave it at its default"}
+  - it: refuses an empty list
+    set: {gatewayPlugins.extraAllowed: []}
+    asserts:
+      - failedTemplate: {errorMessage: "gatewayPlugins.extraAllowed is empty: name the plugins, or leave it at its default"}
