@@ -24,11 +24,11 @@ tests:
   - it: refuses an empty string rather than reading it as the default
     set: {gatewayPlugins.managed: ""}
     asserts:
-      - failedTemplate: {errorMessage: "gatewayPlugins.managed is empty: name the plugins, or leave it at its default"}
+      - failedTemplate: {errorMessage: "gatewayPlugins.managed is empty: name the plugins, or set the default, \"all\" (needed after --reuse-values from a chart without gatewayPlugins)"}
   - it: refuses an empty list
     set: {gatewayPlugins.extraAllowed: []}
     asserts:
-      - failedTemplate: {errorMessage: "gatewayPlugins.extraAllowed is empty: name the plugins, or leave it at its default"}
+      - failedTemplate: {errorMessage: "gatewayPlugins.extraAllowed is empty: name the plugins, or set the default, \"any\" (needed after --reuse-values from a chart without gatewayPlugins)"}
   - it: takes the defaults when the block is missing, as after --reuse-values
     set: {gatewayPlugins: null}
     asserts:
@@ -36,4 +36,4 @@ tests:
   - it: refuses a key left without a value
     set: {gatewayPlugins: {managed: null}}
     asserts:
-      - failedTemplate: {errorMessage: "gatewayPlugins.managed is empty: name the plugins, or leave it at its default"}
+      - failedTemplate: {errorMessage: "gatewayPlugins.managed is empty: name the plugins, or set the default, \"all\" (needed after --reuse-values from a chart without gatewayPlugins)"}
